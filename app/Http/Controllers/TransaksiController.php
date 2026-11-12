@@ -2127,16 +2127,26 @@ class TransaksiController extends Controller
         $idtp = $request->del_idtp;
         $id_pinj = $request->del_id_pinj;
 
+        $transaksi = Transaksi::where('idt', $idt)->first();
+
         if ($idtp != '0') {
             $trx = Transaksi::where('idtp', $idtp)->delete();
             $pinkel = PinjamanAnggota::where('id', $id_pinj)->first();
 
             $this->regenerateReal($pinkel);
         } else {
-            if ($id_pinj != '0') {
-                $pinkel = PinjamanAnggota::where('id', $id_pinj)->update([
-                    'status' => 'W'
-                ]);
+            // Hanya transaksi pencairan yang boleh mengembalikan pinjaman ke Waiting (W).
+            // Transaksi lain yang terkait pinjaman (fee agen, admin, provisi, DP, dll)
+            // tidak boleh mengubah status pinjaman.
+            $isPencairan = $transaksi
+                && preg_match('/^Pencairan\b/i', (string) $transaksi->keterangan_transaksi);
+
+            if ($id_pinj != '0' && $isPencairan) {
+                PinjamanAnggota::where('id', $id_pinj)
+                    ->where('status', 'A')
+                    ->update([
+                        'status' => 'W'
+                    ]);
             }
 
             $trx = Transaksi::where('idt', $idt)->delete();
