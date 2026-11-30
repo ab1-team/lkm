@@ -1,5 +1,12 @@
 @php
     // Header Excel ditangani oleh controller, jangan kirim di sini
+    //
+    // Preview HTML dibuka langsung di browser, bukan lewat Dompdf. Pada mode
+    // ini header harus ikut alur dokumen (bukan position: fixed) supaya tidak
+    // menimpa isi tabel saat di-scroll/dicetak, dan logo memakai URL publik
+    // /storage/logo/... yang bisa diakses browser.
+    $isPreview = ($type ?? null) === 'preview';
+    $logoSrc = $isPreview ? '/storage/logo/' . $logo : '../storage/app/public/logo/' . $logo;
 @endphp
 
 <!DOCTYPE html>
@@ -32,6 +39,19 @@
             left: 0px;
             right: 0px;
         }
+
+        @if ($isPreview)
+            header {
+                position: static;
+                top: auto;
+                left: auto;
+                right: auto;
+            }
+
+            main {
+                top: auto !important;
+            }
+        @endif
 
         table tr th,
         table tr td,
@@ -80,7 +100,7 @@
             <table width="100%" style="border-bottom: 1px double #000; border-width: 4px;">
                 <tr>
                     <td width="70">
-                        <img src="../storage/app/public/logo/{{ $logo }}" height="70"
+                        <img src="{{ $logoSrc }}" height="70"
                             alt="{{ $kec->id }}">
                     </td>
                     <td align="center">
@@ -104,7 +124,7 @@
             <table width="100%" style="border-bottom: 1px solid grey;">
                 <tr>
                     <td width="30">
-                        <img src="../storage/app/public/logo/{{ $logo }}" width="40"
+                        <img src="{{ $logoSrc }}" width="40"
                             alt="{{ $logo }}">
                     </td>
                     <td>
@@ -133,7 +153,7 @@
             <table width="100%" style="border-bottom: 1px solid grey;">
                 <tr>
                     <td width="30">
-                        <img src="../storage/app/public/logo/{{ $logo }}" width="40"
+                        <img src="{{ $logoSrc }}" width="40"
                             alt="{{ $logo }}">
                     </td>
                     <td>
@@ -165,6 +185,10 @@
         $style = 'position: relative; top: 60px; font-size: 12px; padding-bottom: 37.79px;';
         if ($laporan == 'surat_pengantar') {
             $style = 'margin-top: 80px; font-size: 12px; padding-bottom: 37.79px;';
+        }
+        if ($isPreview) {
+            // Header sudah ikut alur dokumen, jadi tidak perlu offset atas.
+            $style = 'font-size: 12px; padding-bottom: 37.79px;';
         }
     @endphp
 
