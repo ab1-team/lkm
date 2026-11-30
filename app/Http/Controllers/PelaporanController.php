@@ -345,6 +345,16 @@ class PelaporanController extends Controller
             return $result;
         }
 
+        // Preview HTML: tampilkan laporan apa adanya di browser, tanpa
+        // melewati Dompdf (proses paling berat) dan tanpa header Excel.
+        if ($data['type'] == 'preview') {
+            if (is_string($result)) {
+                return response($result, 200, ['Content-Type' => 'text/html; charset=utf-8']);
+            }
+
+            return $result;
+        }
+
         if (is_string($result)) {
             $html = $result;
             if (ob_get_length()) ob_end_clean();
@@ -406,6 +416,116 @@ class PelaporanController extends Controller
         $name = preg_replace('/\s+/', '_', trim($name)) ?? $name;
 
         return $name !== '' ? $name : 'laporan';
+    }
+
+    /**
+     * Total realisasi pokok & jasa per loan_id untuk satu bulan.
+     *
+     * Menggantikan withSum() yang menghasilkan correlated subquery
+     * (dijalankan ulang untuk setiap baris pinjaman). Satu query agregat
+     * jauh lebih murah, terutama saat tabel riwayat sudah besar.
+     */
+    private function realSumByLoan(string $table, $loanIds, $tahun, $bulan)
+    {
+        $ids = $this->normalizeLoanIds($loanIds);
+
+        // Sama seperti perilaku lama: jika bulan kosong (laporan tahunan),
+        // pola LIKE '%tahun--%' tidak menemukan baris -> total 0.
+        if (empty($ids) || $bulan === null || $bulan === '' || !Schema::hasTable($table)) {
+            return collect();
+        }
+
+        $start = $tahun . '-' . $bulan . '-01';
+        // Batas atas eksklusif: aman untuk kolom DATE maupun DATETIME,
+        // sehingga transaksi pada tanggal terakhir bulan tetap terhitung.
+        $next = date('Y-m-01', strtotime($start . ' +1 month'));
+
+        return DB::table($table)
+            ->select(
+                'loan_id',
+                DB::raw('SUM(realisasi_pokok) as total_pokok'),
+                DB::raw('SUM(realisasi_jasa) as total_jasa')
+            )
+            ->whereIn('loan_id', $ids)
+            ->where('tgl_transaksi', '>=', $start)
+            ->where('tgl_transaksi', '<', $next)
+            ->groupBy('loan_id')
+            ->get()
+            ->keyBy(fn ($row) => (string) $row->loan_id);
+    }
+
+    /**
+     * Ambil baris terakhir per loan_id dari tabel riwayat.
+     *
+     * $maxDate null berarti tanpa batas tanggal (dipakai untuk pinjaman lunas,
+     * sama seperti with('saldo', 'target') tanpa constraint).
+     */
+    private function latestRowsByLoan(string $table, $loanIds, string $dateColumn, $maxDate, array $columns)
+    {
+        $ids = $this->normalizeLoanIds($loanIds);
+
+        if (empty($ids) || !Schema::hasTable($table)) {
+            return collect();
+        }
+
+        $select = array_values(array_unique(array_merge(['loan_id', 'id', $dateColumn], $columns)));
+
+        $query = DB::table($table)
+            ->select($select)
+            ->whereIn('loan_id', $ids);
+
+        if ($maxDate !== null && $maxDate !== '') {
+            $query->where($dateColumn, '<=', $maxDate);
+        }
+
+        return $query
+            ->orderBy($dateColumn, 'desc')
+            ->orderBy('id', 'desc')
+            ->get()
+            ->unique('loan_id')
+            ->keyBy(fn ($row) => (string) $row->loan_id);
+    }
+
+    /**
+     * Ambil baris dengan id terkecil per loan_id.
+     *
+     * Dipakai laporan OJK yang sejak awal memakai pola
+     * orderBy('id', 'desc')->get()->keyBy('loan_id'). keyBy menimpa baris
+     * sebelumnya, sehingga yang tersisa adalah id terkecil. Perilaku ini
+     * dipertahankan supaya angka laporan tidak berubah.
+     */
+    private function earliestRowsByLoan(string $table, $loanIds, string $dateColumn, $maxDate, array $columns)
+    {
+        $ids = $this->normalizeLoanIds($loanIds);
+
+        if (empty($ids) || !Schema::hasTable($table)) {
+            return collect();
+        }
+
+        $select = array_values(array_unique(array_merge(['loan_id', 'id', $dateColumn], $columns)));
+
+        return DB::table($table)
+            ->select($select)
+            ->whereIn('loan_id', $ids)
+            ->where($dateColumn, '<=', $maxDate)
+            ->orderBy('id', 'desc')
+            ->get()
+            ->keyBy('loan_id');
+    }
+
+    /**
+     * loan_id di tabel riwayat bertipe varchar, sedangkan id pinjaman bertipe
+     * integer. Kirim sebagai string supaya perbandingan tidak memicu konversi
+     * tipe yang membuat index tidak terpakai.
+     */
+    private function normalizeLoanIds($loanIds): array
+    {
+        return collect($loanIds)
+            ->filter(fn ($id) => $id !== null && $id !== '')
+            ->map(fn ($id) => (string) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function cover(array $data)
@@ -1483,51 +1603,39 @@ class PelaporanController extends Controller
                 ->orderBy($tb_pinkel . '.id', 'ASC')
                 ->get();
 
-            $realSumPokok = collect();
-            $realSumJasa = collect();
-            $saldoPinkel = collect();
-            $targetPinkel = collect();
+            $pinkel_ids = $data['pinkel_gabungan']->pluck('id');
 
             $tb_real_pinkel = 'real_angsuran_' . $lokasi_id;
-            if (\Schema::hasTable($tb_real_pinkel)) {
-                $realSumPokok = \DB::table($tb_real_pinkel)
-                    ->select('loan_id', \DB::raw('SUM(realisasi_pokok) as total_pokok'))
-                    ->where('tgl_transaksi', 'LIKE', '%' . $data['tahun'] . '-' . $data['bulan'] . '-%')
-                    ->groupBy('loan_id')
-                    ->get()
-                    ->keyBy('loan_id');
+            $realSumPinkel = $this->realSumByLoan(
+                $tb_real_pinkel,
+                $pinkel_ids,
+                $data['tahun'],
+                $data['bulan']
+            );
 
-                $realSumJasa = \DB::table($tb_real_pinkel)
-                    ->select('loan_id', \DB::raw('SUM(realisasi_jasa) as total_jasa'))
-                    ->where('tgl_transaksi', 'LIKE', '%' . $data['tahun'] . '-' . $data['bulan'] . '-%')
-                    ->groupBy('loan_id')
-                    ->get()
-                    ->keyBy('loan_id');
-            }
-
-            $tb_saldo_pinkel = 'real_angsuran_' . $lokasi_id;
-            if (\Schema::hasTable($tb_saldo_pinkel)) {
-                $saldoPinkel = \DB::table($tb_saldo_pinkel)
-                    ->where('tgl_transaksi', '<=', $data['tgl_kondisi'])
-                    ->orderBy('id', 'desc')
-                    ->get()
-                    ->keyBy('loan_id');
-            }
+            $saldoPinkel = $this->earliestRowsByLoan(
+                $tb_real_pinkel,
+                $pinkel_ids,
+                'tgl_transaksi',
+                $data['tgl_kondisi'],
+                ['realisasi_pokok', 'realisasi_jasa', 'sum_pokok', 'sum_jasa', 'saldo_pokok', 'saldo_jasa']
+            );
 
             $tb_target_pinkel = 'rencana_angsuran_' . $lokasi_id;
-            if (\Schema::hasTable($tb_target_pinkel)) {
-                $targetPinkel = \DB::table($tb_target_pinkel)
-                    ->where('jatuh_tempo', '<=', $data['tgl_kondisi'])
-                    ->orderBy('id', 'desc')
-                    ->get()
-                    ->keyBy('loan_id');
-            }
+            $targetPinkel = $this->earliestRowsByLoan(
+                $tb_target_pinkel,
+                $pinkel_ids,
+                'jatuh_tempo',
+                $data['tgl_kondisi'],
+                ['target_pokok', 'target_jasa']
+            );
 
             foreach ($data['pinkel_gabungan'] as $pinkel) {
-                $pinkel->real_sum_realisasi_pokok = $realSumPokok[$pinkel->id]->total_pokok ?? 0;
-                $pinkel->real_sum_realisasi_jasa = $realSumJasa[$pinkel->id]->total_jasa ?? 0;
-                $pinkel->saldo = $saldoPinkel[$pinkel->id] ?? null;
-                $pinkel->target = $targetPinkel[$pinkel->id] ?? null;
+                $real = $realSumPinkel[(string) $pinkel->id] ?? null;
+                $pinkel->real_sum_realisasi_pokok = $real->total_pokok ?? 0;
+                $pinkel->real_sum_realisasi_jasa = $real->total_jasa ?? 0;
+                $pinkel->saldo = $saldoPinkel[(string) $pinkel->id] ?? null;
+                $pinkel->target = $targetPinkel[(string) $pinkel->id] ?? null;
             }
         }
 
@@ -1593,58 +1701,41 @@ class PelaporanController extends Controller
                 ->orderBy($tb_pinj_i . '.id', 'ASC')
                 ->get();
 
-            $realSumPokokI = collect();
-            $realSumJasaI = collect();
-            $saldoPinjI = collect();
-            $targetPinjI = collect();
+            $pinj_i_ids = $data['pinj_i_gabungan']->pluck('id');
 
             $tb_real_pinj_i = 'real_angsuran_i_' . $lokasi_id;
-            if (\Schema::hasTable($tb_real_pinj_i)) {
-                $realSumPokokI = \DB::table($tb_real_pinj_i)
-                    ->select('loan_id', \DB::raw('SUM(realisasi_pokok) as total_pokok'))
-                    ->where('tgl_transaksi', 'LIKE', '%' . $data['tahun'] . '-' . $data['bulan'] . '-%')
-                    ->groupBy('loan_id')
-                    ->get()
-                    ->keyBy('loan_id');
+            $realSumPinjI = $this->realSumByLoan(
+                $tb_real_pinj_i,
+                $pinj_i_ids,
+                $data['tahun'],
+                $data['bulan']
+            );
 
-                $realSumJasaI = \DB::table($tb_real_pinj_i)
-                    ->select('loan_id', \DB::raw('SUM(realisasi_jasa) as total_jasa'))
-                    ->where('tgl_transaksi', 'LIKE', '%' . $data['tahun'] . '-' . $data['bulan'] . '-%')
-                    ->groupBy('loan_id')
-                    ->get()
-                    ->keyBy('loan_id');
-            }
-
-            $tb_saldo_pinj_i = 'real_angsuran_i_' . $lokasi_id;
-            if (\Schema::hasTable($tb_saldo_pinj_i)) {
-                $saldoPinjI = \DB::table($tb_saldo_pinj_i)
-                    ->where('tgl_transaksi', '<=', $data['tgl_kondisi'])
-                    ->orderBy('id', 'desc')
-                    ->get()
-                    ->keyBy('loan_id');
-            }
+            $saldoPinjI = $this->earliestRowsByLoan(
+                $tb_real_pinj_i,
+                $pinj_i_ids,
+                'tgl_transaksi',
+                $data['tgl_kondisi'],
+                ['realisasi_pokok', 'realisasi_jasa', 'sum_pokok', 'sum_jasa', 'saldo_pokok', 'saldo_jasa']
+            );
 
             $tb_target_pinj_i = 'rencana_angsuran_i_' . $lokasi_id;
-            if (\Schema::hasTable($tb_target_pinj_i)) {
-                $targetPinjI = \DB::table($tb_target_pinj_i)
-                    ->where('jatuh_tempo', '<=', $data['tgl_kondisi'])
-                    ->orderBy('id', 'desc')
-                    ->get()
-                    ->keyBy('loan_id');
-            }
+            $targetPinjI = $this->earliestRowsByLoan(
+                $tb_target_pinj_i,
+                $pinj_i_ids,
+                'jatuh_tempo',
+                $data['tgl_kondisi'],
+                ['target_pokok', 'target_jasa']
+            );
 
             foreach ($data['pinj_i_gabungan'] as $pinj_i) {
-                $pinj_i->real_i_sum_realisasi_pokok = $realSumPokokI[$pinj_i->id]->total_pokok ?? 0;
-                $pinj_i->real_i_sum_realisasi_jasa = $realSumJasaI[$pinj_i->id]->total_jasa ?? 0;
-                $pinj_i->saldo = $saldoPinjI[$pinj_i->id] ?? null;
-                $pinj_i->target = $targetPinjI[$pinj_i->id] ?? null;
+                $real = $realSumPinjI[(string) $pinj_i->id] ?? null;
+                $pinj_i->real_i_sum_realisasi_pokok = $real->total_pokok ?? 0;
+                $pinj_i->real_i_sum_realisasi_jasa = $real->total_jasa ?? 0;
+                $pinj_i->saldo = $saldoPinjI[(string) $pinj_i->id] ?? null;
+                $pinj_i->target = $targetPinjI[(string) $pinj_i->id] ?? null;
             }
         }
-
-        $data['lunas'] = PinjamanIndividu::where([
-            ['tgl_lunas', '<', $thn . '-01-01'],
-            ['status', 'L']
-        ])->with('saldo', 'target')->get();
 
         $view = view('pelaporan.view.ojk.piutang_gabungan', $data)->render();
 
@@ -3051,12 +3142,6 @@ class PelaporanController extends Controller
                         ->join('agent', $tb_pinj_i . '.id_agent', '=', 'agent.id')
                         ->join('desa', $tb_angg . '.desa', '=', 'desa.kd_desa')
                         ->join('sebutan_desa', 'sebutan_desa.id', '=', 'desa.sebutan')
-                        ->withSum(['real_i' => function ($query) use ($data) {
-                            $query->where('tgl_transaksi', 'LIKE', '%' . $data['tahun'] . '-' . $data['bulan'] . '-%');
-                        }], 'realisasi_pokok')
-                        ->withSum(['real_i' => function ($query) use ($data) {
-                            $query->where('tgl_transaksi', 'LIKE', '%' . $data['tahun'] . '-' . $data['bulan'] . '-%');
-                        }], 'realisasi_jasa')
                         ->whereNotIn($tb_pinj_i . '.sistem_angsuran', SistemAngsuran::idListByJenis('harian'))
                         ->where(function ($query) use ($data) {
                             $query->where([
@@ -3098,19 +3183,71 @@ class PelaporanController extends Controller
                         ->orderBy($tb_angg . '.desa', 'ASC')
                         ->orderBy($tb_pinj_i . '.id_agent', 'ASC')
                         ->orderBy($tb_pinj_i . '.tgl_cair', 'ASC');
-                },
-                'pinjaman_individu.saldo' => function ($query) use ($data) {
-                    $query->where('tgl_transaksi', '<=', $data['tgl_kondisi']);
-                },
-                'pinjaman_individu.target' => function ($query) use ($data) {
-                    $query->where('jatuh_tempo', '<=', $data['tgl_kondisi']);
                 }
             ])->get();
+
+        if ($data['jenis_pp']->isNotEmpty()) {
+            $pinjaman_individu = $data['jenis_pp']->flatMap(function ($jpp) {
+                return $jpp->pinjaman_individu;
+            });
+            $loan_ids = $pinjaman_individu->pluck('id');
+
+            $tb_real_pinj_i = 'real_angsuran_i_' . $data['kec']->id;
+            $tb_target_pinj_i = 'rencana_angsuran_i_' . $data['kec']->id;
+
+            $real_sum = $this->realSumByLoan($tb_real_pinj_i, $loan_ids, $thn, $bln);
+            $saldo_rows = $this->latestRowsByLoan(
+                $tb_real_pinj_i,
+                $loan_ids,
+                'tgl_transaksi',
+                $data['tgl_kondisi'],
+                ['realisasi_pokok', 'realisasi_jasa', 'sum_pokok', 'sum_jasa', 'saldo_pokok', 'saldo_jasa']
+            );
+            $target_rows = $this->latestRowsByLoan(
+                $tb_target_pinj_i,
+                $loan_ids,
+                'jatuh_tempo',
+                $data['tgl_kondisi'],
+                ['target_pokok', 'target_jasa']
+            );
+
+            foreach ($pinjaman_individu as $pinj_i) {
+                $real = $real_sum[(string) $pinj_i->id] ?? null;
+                $pinj_i->real_i_sum_realisasi_pokok = $real->total_pokok ?? 0;
+                $pinj_i->real_i_sum_realisasi_jasa = $real->total_jasa ?? 0;
+                $pinj_i->setRelation('saldo', $saldo_rows[(string) $pinj_i->id] ?? null);
+                $pinj_i->setRelation('target', $target_rows[(string) $pinj_i->id] ?? null);
+            }
+        }
 
         $data['lunas'] = PinjamanIndividu::where([
             ['tgl_lunas', '<', $thn . '-01-01'],
             ['status', 'L']
-        ])->with('saldo', 'target')->get();
+        ])->get(['id', 'alokasi']);
+
+        $tb_real_pinj_i = $tb_real_pinj_i ?? ('real_angsuran_i_' . $data['kec']->id);
+        $tb_target_pinj_i = $tb_target_pinj_i ?? ('rencana_angsuran_i_' . $data['kec']->id);
+        $lunas_ids = $data['lunas']->pluck('id');
+
+        $lunas_saldo = $this->latestRowsByLoan(
+            $tb_real_pinj_i,
+            $lunas_ids,
+            'tgl_transaksi',
+            null,
+            ['realisasi_pokok', 'realisasi_jasa', 'sum_pokok', 'sum_jasa', 'saldo_pokok', 'saldo_jasa']
+        );
+        $lunas_target = $this->latestRowsByLoan(
+            $tb_target_pinj_i,
+            $lunas_ids,
+            'jatuh_tempo',
+            null,
+            ['target_pokok', 'target_jasa']
+        );
+
+        foreach ($data['lunas'] as $ln) {
+            $ln->setRelation('saldo', $lunas_saldo[(string) $ln->id] ?? null);
+            $ln->setRelation('target', $lunas_target[(string) $ln->id] ?? null);
+        }
 
         $view = view('pelaporan.view.perkembangan_piutang.lpp_individu', $data)->render();
 

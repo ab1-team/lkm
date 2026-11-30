@@ -119,13 +119,14 @@
                             </div>
                         </div>
                     </div>
-                    <input type="hidden" name="type" id="type" value="pdf">
+                    <input type="hidden" name="type" id="type" value="preview">
 
                     <div class="d-flex justify-content-end mt-3">
                         <button type="button" id="GenerateSaldo" class="btn btn-sm btn-danger me-2">Simpan Saldo</button>
                         <button type="button" id="SimpanSaldo" class="btn btn-sm btn-danger me-2 d-none">Simpan Saldo</button>
                         <button type="button" id="Excel" class="btn btn-sm btn-success me-2">Excel</button>
-                        <button type="button" id="Preview" class="btn btn-sm btn-dark">Preview</button>
+                        <button type="button" id="Preview" class="btn btn-sm btn-dark me-2">Preview</button>
+                        <button type="button" id="Pdf" class="btn btn-sm btn-outline-dark">PDF</button>
                     </div>
                 </form>
             </div>
@@ -164,9 +165,9 @@
                             class="card-pelaporan-icon-shape bg-gradient-dark shadow-dark text-center rounded-circle mb-2 d-flex align-items-center justify-content-center">
                             <i class="fas fa-file-pdf text-white" style="font-size: 1.3rem;"></i>
                         </div>
-                        <h5 class="font-weight-bolder text-dark mb-1" style="font-size: 1rem;">Preview PDF</h5>
-                        <p class="text-xs text-secondary px-2 mb-0">Melihat pratinjau visual cetakan laporan dalam format
-                            dokumen PDF.</p>
+                        <h5 class="font-weight-bolder text-dark mb-1" style="font-size: 1rem;">Preview Laporan</h5>
+                        <p class="text-xs text-secondary px-2 mb-0">Melihat pratinjau laporan di browser. Gunakan Ctrl+P
+                            untuk menyimpan sebagai PDF.</p>
                     </div>
                 </div>
             </div>
@@ -223,7 +224,22 @@
         $(document).on('click', '#Preview', async function(e) {
             e.preventDefault()
 
-            $(this).closest('form').find('#type').val('pdf') // FIX: parent() → closest()
+            $(this).closest('form').find('#type').val('preview') // FIX: parent() → closest()
+            var file = $('select#laporan').val()
+            if (file == 'calk') {
+                await $('textarea#sub_laporan').val(quill.container.firstChild.innerHTML)
+            }
+
+            var form = $('#FormPelaporan')
+            if (file != '') {
+                form.submit()
+            }
+        })
+
+        $(document).on('click', '#Pdf', async function(e) {
+            e.preventDefault()
+
+            $(this).closest('form').find('#type').val('pdf')
             var file = $('select#laporan').val()
             if (file == 'calk') {
                 await $('textarea#sub_laporan').val(quill.container.firstChild.innerHTML)
