@@ -96,6 +96,9 @@
             </table>
 
             <table border="0" width="100%" cellspacing="0" cellpadding="0" style="font-size: 8px; table-layout: fixed;">
+                @if (($type ?? null) === 'preview')
+                <thead>
+                @endif
                 <tr style="background: rgb(230, 230, 230); font-weight: bold;">
                     <th class="t l b" rowspan="2" width="2%">No</th>
                     <th class="t l b" rowspan="2" width="6%">LOAN ID</th>
@@ -128,6 +131,10 @@
                     <th class="t l b" width="6%">Pokok</th>
                     <th class="t l b r" width="6%">Jasa</th>
                 </tr>
+                @if (($type ?? null) === 'preview')
+                </thead>
+                <tbody>
+                @endif
 
                 @foreach ($pinj_i_gabungan as $pinj_i)
                     @php
@@ -280,6 +287,9 @@
                     <td class="t l b r" align="right">{{ number_format($t_tunggakan_jasa) }}</td>
                 </tr>
                 @endif
+                @if (($type ?? null) === 'preview')
+                </tbody>
+                @endif
             </table>
 
             @php
@@ -356,6 +366,9 @@
             </table>
 
             <table border="0" width="100%" cellspacing="0" cellpadding="0" style="font-size: 8px; table-layout: fixed;">
+                @if (($type ?? null) === 'preview')
+                <thead>
+                @endif
                 <tr style="background: rgb(230, 230, 230); font-weight: bold;">
                     <th class="t l b" rowspan="2" width="2%">No</th>
                     <th class="t l b" rowspan="2" width="6%">LOAN ID</th>
@@ -387,6 +400,10 @@
                     <th class="t l b" width="6%">Pokok</th>
                     <th class="t l b r" width="6%">Jasa</th>
                 </tr>
+                @if (($type ?? null) === 'preview')
+                </thead>
+                <tbody>
+                @endif
 
                 @foreach ($pinkel_gabungan as $pinkel)
                     @php
@@ -538,6 +555,9 @@
                     <td class="t l b r" align="right">{{ number_format($t_tunggakan_jasa) }}</td>
                 </tr>
                 @endif
+                @if (($type ?? null) === 'preview')
+                </tbody>
+                @endif
             </table>
 
             @php
@@ -583,6 +603,9 @@
             </table>
 
             <table border="0" width="100%" cellspacing="0" cellpadding="0" style="font-size: 10px; table-layout: fixed;">
+                @if (($type ?? null) === 'preview')
+                <thead>
+                @endif
                 <tr style="background: rgb(230, 230, 230); font-weight: bold;">
                     <th class="t l b" rowspan="2" width="4%">No</th>
                     <th class="t l b" rowspan="2" width="15%">Jenis</th>
@@ -601,6 +624,10 @@
                     <th class="t l b" width="8%">Pokok</th>
                     <th class="t l b r" width="8%">Jasa</th>
                 </tr>
+                @if (($type ?? null) === 'preview')
+                </thead>
+                <tbody>
+                @endif
 
                 @foreach ($ringkasan as $i => $r)
                     @php
@@ -642,6 +669,9 @@
                     <td class="t l b" align="right">{{ number_format($grand_tunggakan_pokok) }}</td>
                     <td class="t l b r" align="right">{{ number_format($grand_tunggakan_jasa) }}</td>
                 </tr>
+                @if (($type ?? null) === 'preview')
+                </tbody>
+                @endif
             </table>
 
             @php

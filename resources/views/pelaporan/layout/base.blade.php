@@ -2,11 +2,12 @@
     // Header Excel ditangani oleh controller, jangan kirim di sini
     //
     // Preview HTML dibuka langsung di browser, bukan lewat Dompdf. Pada mode
-    // ini header harus ikut alur dokumen (bukan position: fixed) supaya tidak
-    // menimpa isi tabel saat di-scroll/dicetak, dan logo memakai URL publik
-    // /storage/logo/... yang bisa diakses browser.
+    // ini logo memakai URL publik /storage/logo/... dan header dibungkus
+    // <thead> dari tabel wrapper supaya browser mengulangnya di setiap
+    // halaman saat dicetak.
     $isPreview = ($type ?? null) === 'preview';
     $logoSrc = $isPreview ? '/storage/logo/' . $logo : '../storage/app/public/logo/' . $logo;
+    $printOrientation = $print_orientation ?? null;
 @endphp
 
 <!DOCTYPE html>
@@ -41,6 +42,7 @@
         }
 
         @if ($isPreview)
+            /* Layar: header ikut alur dokumen supaya tidak menimpa tabel. */
             header {
                 position: static;
                 top: auto;
@@ -50,6 +52,41 @@
 
             main {
                 top: auto !important;
+            }
+
+            /* Wrapper tabel: <thead> berisi header akan diulang browser
+               secara otomatis di setiap halaman saat dicetak. */
+            table.print-wrapper {
+                width: 100%;
+                border-collapse: collapse;
+            }
+
+            table.print-wrapper > thead > tr > td,
+            table.print-wrapper > tbody > tr > td {
+                padding: 0 !important;
+            }
+
+            @page {
+                margin: 40px;
+                @if ($printOrientation)
+                    size: A4 {{ $printOrientation }};
+                @endif
+            }
+
+            @media print {
+
+                html {
+                    margin: 0 !important;
+                }
+
+                body {
+                    margin: 0 !important;
+                }
+
+                main {
+                    margin: 0 !important;
+                    padding: 0 !important;
+                }
             }
         @endif
 
@@ -95,92 +132,6 @@
 </head>
 
 <body>
-    <header>
-        @if ($laporan == 'surat_pengantar')
-            <table width="100%" style="border-bottom: 1px double #000; border-width: 4px;">
-                <tr>
-                    <td width="70">
-                        <img src="{{ $logoSrc }}" height="70"
-                            alt="{{ $kec->id }}">
-                    </td>
-                    <td align="center">
-                        <div>{{ strtoupper($nama_lembaga) }}</div>
-                        <div>
-                            <b>{{ strtoupper($nama_kecamatan) }}</b>
-                        </div>
-                        <div style="font-size: 10px; color: grey;">
-                            <i>{{ $nomor_usaha }}</i>
-                        </div>
-                        <div style="font-size: 10px; color: grey;">
-                            <i>{{ $info }}</i>
-                        </div>
-                        <div style="font-size: 10px; color: grey;">
-                            <i>{{ $email }}</i>
-                        </div>
-                    </td>
-                </tr>
-            </table>
-        @elseif(strpos($laporan, 'rekap_') === 0)
-            <table width="100%" style="border-bottom: 1px solid grey;">
-                <tr>
-                    <td width="30">
-                        <img src="{{ $logoSrc }}" width="40"
-                            alt="{{ $logo }}">
-                    </td>
-                    <td>
-                        <div style="font-size: 12px;">{{ strtoupper($nama_lembaga) }}</div>
-                        <div style="font-size: 12px;">
-                            <b>{{ strtoupper("Pelaporan Rekapan Seluruh Cabang ". $nama_rekap) }}</b>
-                        </div>
-                    </td>
-                </tr>
-            </table>
-            <table width="100%" style="position: relative; top: -10px;">
-                <tr>
-                    <td>
-                        <span style="font-size: 8px; color: grey;">
-                            <i>{{ $nomor_usaha }}</i>
-                        </span>
-                    </td>
-                    <td align="right">
-                        <span style="font-size: 8px; color: grey;">
-                            <i>{{ $info }}</i>
-                        </span>
-                    </td>
-                </tr>
-            </table>
-        @else
-            <table width="100%" style="border-bottom: 1px solid grey;">
-                <tr>
-                    <td width="30">
-                        <img src="{{ $logoSrc }}" width="40"
-                            alt="{{ $logo }}">
-                    </td>
-                    <td>
-                        <div style="font-size: 12px;">{{ strtoupper($nama_lembaga) }}</div>
-                        <div style="font-size: 12px;">
-                            <b>{{ strtoupper($nama_kecamatan) }}</b>
-                        </div>
-                    </td>
-                </tr>
-            </table>
-            <table width="100%" style="position: relative; top: -10px;">
-                <tr>
-                    <td>
-                        <span style="font-size: 8px; color: grey;">
-                            <i>{{ $nomor_usaha }}</i>
-                        </span>
-                    </td>
-                    <td align="right">
-                        <span style="font-size: 8px; color: grey;">
-                            <i>{{ $info }}</i>
-                        </span>
-                    </td>
-                </tr>
-            </table>
-        @endif
-    </header>
-
     @php
         $style = 'position: relative; top: 60px; font-size: 12px; padding-bottom: 37.79px;';
         if ($laporan == 'surat_pengantar') {
@@ -192,9 +143,43 @@
         }
     @endphp
 
-    <main style="{{ $style }}">
-        @yield('content')
-    </main>
+    @if ($isPreview)
+        <table class="print-wrapper">
+            <thead>
+                <tr>
+                    <td>
+                        @include('pelaporan.layout.header')
+                    </td>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>
+                        <main style="{{ $style }}">
+                            @yield('content')
+                        </main>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    @else
+        @include('pelaporan.layout.header')
+
+        <main style="{{ $style }}">
+            @yield('content')
+        </main>
+    @endif
+
+    @if ($isPreview)
+        <script>
+            // Preview laporan langsung membuka dialog print browser.
+            window.addEventListener('load', function() {
+                setTimeout(function() {
+                    window.print();
+                }, 250);
+            });
+        </script>
+    @endif
 </body>
 
 </html>

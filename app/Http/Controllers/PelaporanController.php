@@ -1737,6 +1737,8 @@ class PelaporanController extends Controller
             }
         }
 
+        // Preview laporan ini dicetak landscape (sama seperti PDF-nya).
+        $data['print_orientation'] = 'landscape';
         $view = view('pelaporan.view.ojk.piutang_gabungan', $data)->render();
 
         if ($data['type'] == 'pdf') {
@@ -3249,6 +3251,8 @@ class PelaporanController extends Controller
             $ln->setRelation('target', $lunas_target[(string) $ln->id] ?? null);
         }
 
+        // Preview laporan ini dicetak landscape (sama seperti PDF-nya).
+        $data['print_orientation'] = 'landscape';
         $view = view('pelaporan.view.perkembangan_piutang.lpp_individu', $data)->render();
 
         if ($data['type'] == 'pdf') {
