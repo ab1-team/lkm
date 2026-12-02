@@ -39,7 +39,7 @@ $pinjaman_gabungan = $pinjaman_gabungan->sortBy([
 
         $jumlah_kolek = count($kolek_items);
 
-        $nomor = 0;
+        $nomor = 1;
 
         $t_alokasi = 0;
         $t_saldo = 0;
@@ -83,8 +83,8 @@ $pinjaman_gabungan = $pinjaman_gabungan->sortBy([
             <th class="t l b" width="3%">No</th>
             <th class="t l b" width="9%">LOAN ID</th>
             <th class="t l b" width="12%">NAMA DEBITUR</th>
-            <th class="t l b" width="8%">CIF / NO. ANGGOTA</th>
-            <th class="t l b" width="8%">NIK</th>
+            <th class="t l b" width="6%">CIF</th>
+            <th class="t l b" width="10%">NIK</th>
             <th class="t l b" width="9%">Jenis</th>
             <th class="t l b" width="6%">Saldo</th>
             <th class="t l b" width="6%">Tunggakan</th>

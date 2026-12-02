@@ -28,7 +28,7 @@
         ];
 
         $jumlah_kolek = count($kolek_items);
-        $nomor = 0;
+        $nomor = 1;
 
         $t_alokasi = 0;
         $t_saldo = 0;
@@ -75,8 +75,8 @@
             <th class="t l b" width="3%">No</th>
             <th class="t l b" width="9%">LOAN ID</th>
             <th class="t l b" width="13%">NAMA DEBITUR</th>
-            <th class="t l b" width="9%">CIF / NO. ANGGOTA</th>
-            <th class="t l b" width="9%">NIK</th>
+            <th class="t l b" width="6%">CIF</th>
+            <th class="t l b" width="12%">NIK</th>
             <th class="t l b" width="9%">Jenis</th>
             <th class="t l b" width="7%">Saldo</th>
             <th class="t l b" width="7%">Tunggakan</th>
