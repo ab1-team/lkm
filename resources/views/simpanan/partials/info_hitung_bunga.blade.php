@@ -25,7 +25,7 @@
 </span>
 
 @if ($periodeBelumSelesai)
-    <div class="alert alert-danger mt-3" role="alert" style="background-color: #f8d7da; color: #721c24; border: 1px solid #f5c2c7; display: block;">
+    <div class="alert alert-danger mt-3" role="alert" style="background-color: #f8d7da; color: #fff; border: 1px solid #f5c2c7; display: block;">
         <i class="fas fa-exclamation-triangle" style="font-size: 1.3rem; margin-right: 8px; vertical-align: top;"></i>
         <div>
             <strong>Periode bunga belum selesai.</strong><br>
@@ -41,7 +41,7 @@
 @endif
 
 @if (!empty($jumlahSudahDiproses) && $jumlahSudahDiproses > 0)
-    <div class="alert alert-warning mt-3" role="alert" style="background-color: #fff8e1; color: #8a6d3b; border: 1px solid #ffe69c; display: block;">
+    <div class="alert alert-warning mt-3" role="alert" style="background-color: #fff8e1; color: #fff; border: 1px solid #ffe69c; display: block;">
         <i class="fas fa-exclamation-triangle" style="font-size: 1.3rem; margin-right: 8px; vertical-align: top;"></i>
         <div>
             <strong>Perhatian: bulan ini pernah diproses.</strong><br>
