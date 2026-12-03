@@ -125,8 +125,8 @@
                         <button type="button" id="GenerateSaldo" class="btn btn-sm btn-danger me-2">Simpan Saldo</button>
                         <button type="button" id="SimpanSaldo" class="btn btn-sm btn-danger me-2 d-none">Simpan Saldo</button>
                         <button type="button" id="Excel" class="btn btn-sm btn-success me-2">Excel</button>
-                        <button type="button" id="Preview" class="btn btn-sm btn-dark me-2">Preview</button>
-                        <button type="button" id="Pdf" class="btn btn-sm btn-outline-dark">PDF</button>
+                        <button type="button" id="Preview" class="btn btn-sm btn-dark me-2">Web View</button>
+                        <button type="button" id="Pdf" class="btn btn-sm btn-outline-dark">Preview</button>
                     </div>
                 </form>
             </div>
