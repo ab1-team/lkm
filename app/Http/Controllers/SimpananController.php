@@ -1023,6 +1023,7 @@ class SimpananController extends Controller
         $datetime_akhir = new \DateTime($tgl_akhir);
         $selisih = $datetime_awal->diff($datetime_akhir);
         $jumlah_hari = $selisih->days + 1;
+        $periodeBelumSelesai = \Carbon\Carbon::parse($tgl_akhir)->gt(\Carbon\Carbon::today());
 
         // Peringatan: berapa rekening yang sudah punya transaksi bunga pada tanggal
         // proses bulan ini. Digunakan user sebagai informasi sebelum menjalankan.
@@ -1053,7 +1054,8 @@ class SimpananController extends Controller
             'jumlahSudahDiproses',
             'jumlahRekeningAktif',
             'tgl_trans',
-            'bulanTahun'
+            'bulanTahun',
+            'periodeBelumSelesai'
         ));
     }
 
