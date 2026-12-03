@@ -1,5 +1,11 @@
 @extends('layouts.base')
 
+@php
+    $defaultPeriode = now()->subMonthNoOverflow();
+    $defaultBulan = $defaultPeriode->month;
+    $defaultTahun = $defaultPeriode->year;
+@endphp
+
 @section('content')
 
 <div class="app-main__inner">   
@@ -36,7 +42,7 @@
                                                 Semua Bulan
                                             </option>
                                             @foreach(range(1, 12) as $bulan)
-                                                <option value="{{ $bulan }}" {{ date('n') == $bulan ? 'selected' : '' }}>
+                                                <option value="{{ $bulan }}" {{ $defaultBulan == $bulan ? 'selected' : '' }}>
                                                     {{ date('F', mktime(0, 0, 0, $bulan, 1)) }}
                                                 </option>
                                             @endforeach
@@ -50,7 +56,7 @@
                                                 Semua Tahun
                                             </option>
                                             @foreach(range(date('Y')-5, date('Y')+5) as $tahun)
-                                                <option value="{{ $tahun }}" {{ date('Y') == $tahun ? 'selected' : '' }}>
+                                                <option value="{{ $tahun }}" {{ $defaultTahun == $tahun ? 'selected' : '' }}>
                                                     {{ $tahun }}
                                                 </option>
                                             @endforeach
