@@ -3769,6 +3769,311 @@ class PelaporanController extends Controller
         }
     }
 
+    /**
+     * Daftar Perkembangan Piutang Rekap Komulatif.
+     *
+     * Menampilkan total per jenis produk pinjaman (JPP) dalam satu tabel.
+     * Pinjaman individu (I) dan kelompok (K) dipisah menjadi dua section.
+     * Individu diambil dari pinjaman_anggota, kelompok dari pinjaman_kelompok.
+     */
+    private function rekap_komulatif(array $data)
+    {
+        // Layout header memakai awalan "rekap_" untuk laporan rekap seluruh
+        // cabang (butuh variabel $nama_rekap). Karena slug sub-laporan ini
+        // juga berawalan "rekap_", tampilan judulnya diarahkan ke nama lain
+        // agar header memakai jalur laporan biasa.
+        $data['laporan'] = 'perkembangan_piutang_rekap_komulatif';
+
+        $thn = $data['tahun'];
+        $bln = $data['bulan'];
+        $hari = $data['hari'];
+
+        $tgl = $thn . '-' . $bln . '-' . $hari;
+        $data['sub_judul'] = 'Tahun ' . Tanggal::tahun($tgl);
+        if ($data['bulanan']) {
+            $data['sub_judul'] = 'Bulan ' . Tanggal::namaBulan($tgl) . ' ' . Tanggal::tahun($tgl);
+        }
+
+        $kec = $data['kec'];
+        $tgl_kondisi = $data['tgl_kondisi'];
+        $tahun_awal = $thn . '-01-01';
+
+        $empty = [
+            'total_pinjaman' => 0,
+            'alokasi' => 0,
+            'target_pokok' => 0,
+            'target_jasa' => 0,
+            'real_bl_pokok' => 0,
+            'real_bl_jasa' => 0,
+            'real_bi_pokok' => 0,
+            'real_bi_jasa' => 0,
+            'real_pokok' => 0,
+            'real_jasa' => 0,
+            'saldo' => 0,
+            'tunggakan_pokok' => 0,
+            'tunggakan_jasa' => 0,
+        ];
+
+        $groups = ['I' => [], 'K' => []];
+
+        // Section individu: sama seperti laporan Perkembangan Piutang.
+        // Pinjaman harian dikecualikan karena sudah punya laporan tersendiri.
+        $pinjaman_i = PinjamanIndividu::where('jenis_pinjaman', 'I')
+            ->whereNotIn('sistem_angsuran', SistemAngsuran::idListByJenis('harian'))
+            ->where(function ($query) use ($tgl_kondisi, $tahun_awal) {
+                $query->where([
+                    ['status', 'A'],
+                    ['tgl_cair', '<=', $tgl_kondisi],
+                ])->orWhere([
+                    ['status', 'L'],
+                    ['tgl_cair', '<=', $tgl_kondisi],
+                    ['tgl_lunas', '>=', $tahun_awal],
+                ])->orWhere([
+                    ['status', 'L'],
+                    ['tgl_lunas', '<=', $tgl_kondisi],
+                    ['tgl_lunas', '>=', $tahun_awal],
+                ])->orWhere([
+                    ['status', 'R'],
+                    ['tgl_cair', '<=', $tgl_kondisi],
+                    ['tgl_lunas', '>=', $tahun_awal],
+                ])->orWhere([
+                    ['status', 'R'],
+                    ['tgl_lunas', '<=', $tgl_kondisi],
+                    ['tgl_lunas', '>=', $tahun_awal],
+                ])->orWhere([
+                    ['status', 'H'],
+                    ['tgl_cair', '<=', $tgl_kondisi],
+                    ['tgl_lunas', '>=', $tahun_awal],
+                ])->orWhere([
+                    ['status', 'H'],
+                    ['tgl_lunas', '<=', $tgl_kondisi],
+                    ['tgl_lunas', '>=', $tahun_awal],
+                ]);
+            })
+            ->get(['id', 'jenis_pp', 'alokasi', 'status', 'tgl_lunas']);
+
+        $this->accumulateRekapKomulatif(
+            $groups['I'],
+            $pinjaman_i,
+            'real_angsuran_i_' . $kec->id,
+            'rencana_angsuran_i_' . $kec->id,
+            $tgl_kondisi,
+            $thn,
+            $bln,
+            $empty
+        );
+
+        // Section kelompok: sumbernya tabel pinjaman_kelompok_{lokasi}.
+        // Baris jenis_pinjaman='K' di pinjaman_anggota hanya pecahan anggota
+        // dan tidak memiliki realisasi/target sendiri, sehingga tidak dipakai.
+        $tb_pinkel = 'pinjaman_kelompok_' . $kec->id;
+        if (Schema::hasTable($tb_pinkel)) {
+            $mingguan_jpp_ids = DB::table($tb_pinkel)
+                ->whereIn('sistem_angsuran', SistemAngsuran::idListByJenis('harian'))
+                ->distinct()
+                ->pluck('jenis_pp')
+                ->toArray();
+
+            $pinjaman_k = DB::table($tb_pinkel)
+                ->where(function ($query) use ($tb_pinkel, $mingguan_jpp_ids) {
+                    if (!empty($mingguan_jpp_ids)) {
+                        $query->whereIn($tb_pinkel . '.jenis_pp', $mingguan_jpp_ids)
+                            ->orWhereNotIn($tb_pinkel . '.sistem_angsuran', ['12', '25']);
+                    } else {
+                        $query->whereNotIn($tb_pinkel . '.sistem_angsuran', SistemAngsuran::idListByJenis('harian'));
+                    }
+                })
+                ->where(function ($query) use ($tb_pinkel, $tgl_kondisi, $tahun_awal) {
+                    $query->where([
+                        [$tb_pinkel . '.status', 'A'],
+                        [$tb_pinkel . '.tgl_cair', '<=', $tgl_kondisi],
+                    ])->orWhere([
+                        [$tb_pinkel . '.status', 'L'],
+                        [$tb_pinkel . '.tgl_cair', '<=', $tgl_kondisi],
+                        [$tb_pinkel . '.tgl_lunas', '>=', $tahun_awal],
+                    ])->orWhere([
+                        [$tb_pinkel . '.status', 'L'],
+                        [$tb_pinkel . '.tgl_lunas', '<=', $tgl_kondisi],
+                        [$tb_pinkel . '.tgl_lunas', '>=', $tahun_awal],
+                    ])->orWhere([
+                        [$tb_pinkel . '.status', 'R'],
+                        [$tb_pinkel . '.tgl_cair', '<=', $tgl_kondisi],
+                        [$tb_pinkel . '.tgl_lunas', '>=', $tahun_awal],
+                    ])->orWhere([
+                        [$tb_pinkel . '.status', 'R'],
+                        [$tb_pinkel . '.tgl_lunas', '<=', $tgl_kondisi],
+                        [$tb_pinkel . '.tgl_lunas', '>=', $tahun_awal],
+                    ])->orWhere([
+                        [$tb_pinkel . '.status', 'H'],
+                        [$tb_pinkel . '.tgl_cair', '<=', $tgl_kondisi],
+                        [$tb_pinkel . '.tgl_lunas', '>=', $tahun_awal],
+                    ])->orWhere([
+                        [$tb_pinkel . '.status', 'H'],
+                        [$tb_pinkel . '.tgl_lunas', '<=', $tgl_kondisi],
+                        [$tb_pinkel . '.tgl_lunas', '>=', $tahun_awal],
+                    ]);
+                })
+                ->get([
+                    $tb_pinkel . '.id',
+                    $tb_pinkel . '.jenis_pp',
+                    $tb_pinkel . '.alokasi',
+                    $tb_pinkel . '.status',
+                    $tb_pinkel . '.tgl_lunas',
+                ]);
+
+            $this->accumulateRekapKomulatif(
+                $groups['K'],
+                $pinjaman_k,
+                'real_angsuran_' . $kec->id,
+                'rencana_angsuran_' . $kec->id,
+                $tgl_kondisi,
+                $thn,
+                $bln,
+                $empty
+            );
+        }
+
+        $nama_jpp = JenisProdukPinjaman::pluck('nama_jpp', 'id')->toArray();
+        $rows = ['I' => [], 'K' => []];
+        $totals = ['I' => $empty, 'K' => $empty];
+        foreach (['I', 'K'] as $jenis) {
+            ksort($groups[$jenis]);
+            foreach ($groups[$jenis] as $jpp_id => $group) {
+                $group = $this->rekapKomulatifRow($jpp_id, $group, $nama_jpp);
+                $rows[$jenis][] = $group;
+
+                foreach ($empty as $key => $value) {
+                    $totals[$jenis][$key] += $group[$key];
+                }
+            }
+            $totals[$jenis] = $this->rekapKomulatifTotal($totals[$jenis]);
+        }
+
+        $total = $empty;
+        foreach ($empty as $key => $value) {
+            $total[$key] = $totals['I'][$key] + $totals['K'][$key];
+        }
+        $total = $this->rekapKomulatifTotal($total);
+
+        $data['rows_individu'] = $rows['I'];
+        $data['rows_kelompok'] = $rows['K'];
+        $data['total_individu'] = $totals['I'];
+        $data['total_kelompok'] = $totals['K'];
+        $data['total_rekap'] = $total;
+
+        // Preview laporan ini dicetak landscape (sama seperti PDF-nya).
+        $data['print_orientation'] = 'landscape';
+        $view = view('pelaporan.view.perkembangan_piutang.rekap_komulatif', $data)->render();
+
+        if ($data['type'] == 'pdf') {
+            $paperSize = Session::get('lokasi') == 109 ? [0, 0, 595.28, 935.43] : 'A4';
+
+            $pdf = PDF::loadHTML($view)->setPaper($paperSize, 'landscape');
+            return $pdf->stream();
+        } else {
+            return $view;
+        }
+    }
+
+    /**
+     * Akumulasikan pinjaman ke grup per jenis produk (JPP) untuk laporan
+     * rekap komulatif. Dipakai untuk section individu maupun kelompok.
+     */
+    private function accumulateRekapKomulatif(
+        array &$groups,
+        $loans,
+        string $tb_real,
+        string $tb_target,
+        string $tgl_kondisi,
+        $tahun,
+        $bulan,
+        array $empty
+    ) {
+        $loan_ids = collect($loans)->pluck('id');
+        if ($loan_ids->isEmpty() || !Schema::hasTable($tb_real) || !Schema::hasTable($tb_target)) {
+            return;
+        }
+
+        $real_sum = $this->realSumByLoan($tb_real, $loan_ids, $tahun, $bulan);
+        $saldo_rows = $this->latestRowsByLoan(
+            $tb_real,
+            $loan_ids,
+            'tgl_transaksi',
+            $tgl_kondisi,
+            ['realisasi_pokok', 'realisasi_jasa', 'sum_pokok', 'sum_jasa', 'saldo_pokok', 'saldo_jasa']
+        );
+        $target_rows = $this->latestRowsByLoan(
+            $tb_target,
+            $loan_ids,
+            'jatuh_tempo',
+            $tgl_kondisi,
+            ['target_pokok', 'target_jasa']
+        );
+
+        foreach ($loans as $p) {
+            $saldo = $saldo_rows[(string) $p->id] ?? null;
+            $target = $target_rows[(string) $p->id] ?? null;
+            $real = $real_sum[(string) $p->id] ?? null;
+
+            $sum_pokok = (float) ($saldo->sum_pokok ?? 0);
+            $sum_jasa = (float) ($saldo->sum_jasa ?? 0);
+            $saldo_pokok = (float) ($saldo->saldo_pokok ?? $p->alokasi);
+            $real_bi_pokok = (float) ($real->total_pokok ?? 0);
+            $real_bi_jasa = (float) ($real->total_jasa ?? 0);
+            $target_pokok = (float) ($target->target_pokok ?? 0);
+            $target_jasa = (float) ($target->target_jasa ?? 0);
+
+            $tunggakan_pokok = max($target_pokok - $sum_pokok, 0);
+            $tunggakan_jasa = max($target_jasa - $sum_jasa, 0);
+
+            if ($p->tgl_lunas <= $tgl_kondisi && in_array($p->status, ['L', 'R', 'H'])) {
+                $tunggakan_pokok = 0;
+                $tunggakan_jasa = 0;
+                $saldo_pokok = 0;
+            }
+
+            $jpp_id = (int) $p->jenis_pp;
+            if (!isset($groups[$jpp_id])) {
+                $groups[$jpp_id] = $empty;
+            }
+
+            $group = &$groups[$jpp_id];
+            $group['total_pinjaman'] += 1;
+            $group['alokasi'] += (float) $p->alokasi;
+            $group['target_pokok'] += $target_pokok;
+            $group['target_jasa'] += $target_jasa;
+            $group['real_bl_pokok'] += $sum_pokok - $real_bi_pokok;
+            $group['real_bl_jasa'] += $sum_jasa - $real_bi_jasa;
+            $group['real_bi_pokok'] += $real_bi_pokok;
+            $group['real_bi_jasa'] += $real_bi_jasa;
+            $group['real_pokok'] += $sum_pokok;
+            $group['real_jasa'] += $sum_jasa;
+            $group['saldo'] += $saldo_pokok;
+            $group['tunggakan_pokok'] += $tunggakan_pokok;
+            $group['tunggakan_jasa'] += $tunggakan_jasa;
+            unset($group);
+        }
+    }
+
+    private function rekapKomulatifRow($jpp_id, array $group, array $nama_jpp)
+    {
+        $nama = $nama_jpp[$jpp_id] ?? ('JPP ' . $jpp_id);
+        $group['jpp_id'] = $jpp_id;
+        $group['nama'] = stripos($nama, 'piutang') === 0 ? $nama : 'Piutang ' . $nama;
+        $group['pross'] = $group['target_pokok'] != 0 ? $group['real_pokok'] / $group['target_pokok'] : 1;
+
+        return $group;
+    }
+
+    private function rekapKomulatifTotal(array $total)
+    {
+        $total['jpp_id'] = 0;
+        $total['nama'] = 'TOTAL';
+        $total['pross'] = $total['target_pokok'] != 0 ? $total['real_pokok'] / $total['target_pokok'] : 1;
+
+        return $total;
+    }
+
     private function cadangan_penghapusan(array $data)
     {
         $thn = $data['tahun'];
