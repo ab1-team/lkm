@@ -450,24 +450,8 @@
         }
 
         $(document).ready(function() {
-            CKEDITOR.replace('editor_spk');
-            CKEDITOR.replace('editor_calk');
-
-            // Hentikan polling saat modal scan ditutup agar tidak membanjiri gateway.
-            $('#ModalScanWA').on('hidden.bs.modal', function() {
-                stopPolling()
-            });
-
-            window.escapeHtml = function(str) {
-                if (str === null || str === undefined) return ''
-                return String(str)
-                    .replace(/&/g, '&amp;')
-                    .replace(/</g, '&lt;')
-                    .replace(/>/g, '&gt;')
-                    .replace(/"/g, '&quot;')
-                    .replace(/'/g, '&#39;')
-            }
-
+            // Inisialisasi tombol WA dijalankan lebih dulu supaya error dari
+            // komponen lain (mis. CKEditor) tidak membuat semua tombol mati.
             if (SAVED_INSTANCE) {
                 $.ajax({
                     type: 'GET',
@@ -491,6 +475,28 @@
                 ListContainer.html('<li class="text-warning fw-bold text-sm">Data WhatsApp ada tetapi nama instance kosong. Hapus lalu buat ulang.</li>')
             } else {
                 setIdleState()
+            }
+
+            // Hentikan polling saat modal scan ditutup agar tidak membanjiri gateway.
+            $('#ModalScanWA').on('hidden.bs.modal', function() {
+                stopPolling()
+            });
+
+            window.escapeHtml = function(str) {
+                if (str === null || str === undefined) return ''
+                return String(str)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;')
+            }
+
+            try {
+                CKEDITOR.replace('editor_spk');
+                CKEDITOR.replace('editor_calk');
+            } catch (e) {
+                console.warn('[WA] CKEditor gagal dimuat:', e)
             }
         })
 

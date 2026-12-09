@@ -6,6 +6,14 @@
             'angsuran' => '',
         ];
     }
+
+    // Kondisi awal tombol ditentukan dari server agar tetap benar walau
+    // JavaScript belum/tidak selesai berjalan.
+    $wa_instance_name = trim((string) ($instance_name ?? ''));
+    $wa_ada = array_key_exists('has_wa', get_defined_vars())
+        ? (bool) $has_wa
+        : $wa_instance_name !== '';
+    $wa_punya_instance = $wa_instance_name !== '';
 @endphp
 
 <form action="/pengaturan/pesan_whatsapp/{{ $kec->id }}" method="post" id="FormScanWhatsapp">
@@ -95,13 +103,16 @@
 </script>
 
 <div class="d-flex justify-content-end">
-    <button type="button" id="HapusWa" class="btn btn-sm btn-danger mb-0 me-2" disabled>
+    <button type="button" id="HapusWa" class="btn btn-sm btn-danger mb-0 me-2"
+        @if (!$wa_ada) disabled @endif>
         Hapus Whatsapp
     </button>
-    <button type="button" id="ScanWA" class="btn btn-sm btn-info mb-0 me-2" disabled>
+    <button type="button" id="ScanWA" class="btn btn-sm btn-info mb-0 me-2"
+        @if (!$wa_punya_instance) disabled @endif>
         Scan Whatsapp
     </button>
-    <button type="button" id="CreateInstance" class="btn btn-sm btn-primary mb-0 me-2" disabled>
+    <button type="button" id="CreateInstance" class="btn btn-sm btn-primary mb-0 me-2"
+        @if ($wa_ada) disabled @endif>
         Buat Instance
     </button>
     <button type="button" id="SimpanWhatsapp" data-target="#FormScanWhatsapp"
