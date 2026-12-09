@@ -180,12 +180,6 @@ class DashboardController extends Controller
         $data['near_due_invoice_amount'] = $nearDueInvoice->sum('jumlah');
         $data['near_due_invoice_date']   = optional($nearDueInvoice->first())->tgl_lunas;
 
-        $data['api'] = env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com');
-        $data['api_key'] = env('WA_GATEWAY_API_KEY');
-
-        $wa = \App\Models\Whatsapp::where('lokasi', Session::get('lokasi'))->first();
-        $data['wa_instance_name'] = $wa->instance_name ?? null;
-
         $updateFiturItems = UpdateFitur::dalamMasaNotif()->terbaruDulu()->get();
         $cookieName = config('update_fitur.cookie_name');
         $readAtCookie = request()->cookie($cookieName);

@@ -671,24 +671,16 @@
             }).get();
         })
 
-        const WA_INSTANCE = encodeURIComponent(@json($wa_instance_name ?? ''))
-        const WA_URL = @json(rtrim($api ?? '', '/')) + '/message/sendText/' + WA_INSTANCE
-
         function sendMsg(number, nama, msg, repeat = 0) {
-            const randomDelay = 1500 + Math.floor(Math.random() * 2000)
             $.ajax({
                 type: 'POST',
-                url: WA_URL,
+                url: '/wa/send',
                 timeout: 0,
-                headers: {
-                    'apikey': '{{ $api_key }}'
-                },
-                contentType: 'application/json',
-                data: JSON.stringify({
+                data: {
+                    _token: '{{ csrf_token() }}',
                     number: WaNormalizeNumber(number),
-                    text: msg,
-                    delay: randomDelay
-                }),
+                    text: msg
+                },
                 success: function(result) {
                     var reason = WaErrorReason(result)
                     if (!reason) {
@@ -776,16 +768,13 @@
             function msgInvoice(number, msg, repeat = 0) {
                 $.ajax({
                     type: 'POST',
-                    url: '{{ rtrim($api ?? '', '/') }}/message/sendText/{{ $wa_instance_name }}',
+                    url: '/wa/send',
                     timeout: 0,
-                    headers: {
-                        'apikey': '{{ $api_key }}'
-                    },
-                    contentType: 'application/json',
-                    data: JSON.stringify({
+                    data: {
+                        _token: '{{ csrf_token() }}',
                         number: WaNormalizeNumber(number),
                         text: msg
-                    }),
+                    },
                     success: function() {},
                     error: function(xhr) {
                         console.error('[WA] msgInvoice gagal ke', number, '—', WaErrText(xhr))

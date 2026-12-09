@@ -1501,103 +1501,44 @@
             $('[data-input=checked]:checked').each(function() {
                 var pesan = this.value
                 var number = pesan.split('||')[0]
-                var anggota = pesan.split('||')[1]
                 var msg = pesan.split('||')[2]
 
-                var normalized = WaNormalizeNumber(number)
-
                 messages.push({
-                    number: normalized,
-                    rawNumber: number,
-                    anggota: anggota,
+                    number: WaNormalizeNumber(number),
                     text: msg
                 })
             });
 
             if (messages.length == 0) return;
 
-            var sent = 0;
-            var failed = 0;
-            var failedDetails = [];
-            messages.forEach(function(m, i) {
-                setTimeout(function() {
-                    $.ajax({
-                        type: 'POST',
-                        url: '{{ rtrim($api ?? '', '/') }}/message/sendText/{{ $wa_instance_name }}',
-                        headers: {
-                            'apikey': '{{ $api_key }}'
-                        },
-                        contentType: 'application/json',
-                        data: JSON.stringify({
-                            number: m.number,
-                            text: m.text
-                        }),
-                        success: function(res) {
-                            var reason = WaErrorReason(res);
-                            if (reason) {
-                                failed++;
-                                failedDetails.push(m.anggota + ' — ' + reason);
-                                console.error('[WA] Gagal kirim (success path) ke', m.number, '(', m.anggota, ') —', reason);
-                            } else {
-                                sent++;
-                            }
-                            if (sent + failed === messages.length) {
-                                if (failed === 0) {
-                                    Swal.fire('Berhasil', 'Pesan Berhasil Masuk Antrean', 'success')
-                                } else {
-                                    showFailedSummary(sent, failed, failedDetails)
-                                }
-                            }
-                        },
-                        error: function(xhr) {
-                            failed++;
-                            var detail = parseWaError(xhr, m);
-                            failedDetails.push(detail);
-                            console.error('[WA] Gagal kirim ke', m.number, '(', m.anggota, ') —', detail);
-                            if (sent + failed === messages.length) {
-                                showFailedSummary(sent, failed, failedDetails)
-                            }
-                        }
-                    })
-                }, i * 1500);
-            });
-        })
-
-        function parseWaError(xhr, m) {
-            var status = xhr && xhr.status ? xhr.status : 'network'
-            var body = ''
-            if (xhr && xhr.responseText) {
-                try {
-                    var parsed = JSON.parse(xhr.responseText)
-                    body = parsed.message || parsed.error || parsed.response?.message || ''
-                } catch (e) {
-                    body = xhr.responseText.substring(0, 200)
-                }
-            }
-            if (!body) body = (xhr && xhr.statusText) ? xhr.statusText : 'tidak ada respon dari gateway'
-            var label = m.anggota + ' (' + (m.rawNumber || m.number) + ') — HTTP ' + status + ': ' + body
-            if (m.rawNumber && m.rawNumber !== m.number) {
-                label += ' [dikirim sebagai ' + m.number + ']'
-            }
-            return label
-        }
-
-        function showFailedSummary(sent, failed, details) {
-            var html = 'Pesan terkirim: ' + sent + ', gagal: ' + failed
-            if (details && details.length) {
-                html += '<hr class="my-2"><div class="text-start text-sm" style="max-height: 240px; overflow:auto;"><b>Detail Gagal:</b><ul class="mb-0 ps-3">'
-                details.forEach(function(d) {
-                    html += '<li>' + d + '</li>'
-                })
-                html += '</ul></div>'
-            }
             Swal.fire({
-                title: 'Selesai',
-                html: html,
-                icon: 'info',
-                width: 600
+                title: 'Mengirim Pesan',
+                text: 'Mengirim ' + messages.length + ' pesan...',
+                allowOutsideClick: false,
+                didOpen: () => {
+                    Swal.showLoading()
+                }
             })
-        }
+
+            $.ajax({
+                type: 'POST',
+                url: '/wa/send-bulk',
+                data: {
+                    _token: '{{ csrf_token() }}',
+                    messages: messages
+                },
+                success: function(res) {
+                    if (res && res.success) {
+                        Swal.fire('Berhasil', 'Pesan berhasil masuk antrean (' + (res.count || messages.length) + ')', 'success')
+                    } else {
+                        Swal.fire('Gagal', (res && res.msg) || 'Pesan gagal dikirim.', 'error')
+                    }
+                },
+                error: function(xhr) {
+                    Swal.fire('Gagal', WaErrText(xhr), 'error')
+                }
+            })
+        })
 
         $(document).on('click', '#btnjatuhTempo', function(e) {
             e.preventDefault()
@@ -1692,21 +1633,20 @@
             function msgInvoice(number, msg, repeat = 0) {
                 $.ajax({
                     type: 'POST',
-                    url: '{{ rtrim($api ?? '', '/') }}/message/sendText/{{ $wa_instance_name }}',
+                    url: '/wa/send',
                     timeout: 0,
-                    headers: {
-                        'apikey': '{{ $api_key }}'
-                    },
-                    contentType: 'application/json',
-                    data: JSON.stringify({
+                    data: {
+                        _token: '{{ csrf_token() }}',
                         number: WaNormalizeNumber(number),
                         text: msg
-                    }),
+                    },
                     success: function() {},
                     error: function(xhr) {
                         console.error('[WA] msgInvoice gagal ke', number, '—', WaErrText(xhr))
                         if (repeat < 1) {
-                            setTimeout(function() { msgInvoice(number, msg, repeat + 1) }, 1000)
+                            setTimeout(function() {
+                                msgInvoice(number, msg, repeat + 1)
+                            }, 1000)
                         } else {
                             Toastr('error', 'Invoice gagal dikirim ke ' + number + ' — ' + WaErrText(xhr))
                         }

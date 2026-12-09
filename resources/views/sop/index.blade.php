@@ -299,9 +299,6 @@
             </div>
         </div>
     </div>
-    <form action="/pengaturan/whatsapp/{{ $token }}" method="post" id="FormWhatsapp">
-        @csrf
-    </form>
 @endsection
 
 @section('script')
@@ -326,106 +323,140 @@
 
     <script>
         let ListContainer = $('#Pesan')
-        const API = '{{ $api }}'
-        const MASTER_KEY = '{{ $api_key }}'
         const SAVED_INSTANCE = @json($instance_name)
+        const HAS_WA = @json($has_wa ?? false)
 
         let pollInterval = null
-        let qrPollInterval = null
+
+        function setWaButtons(canCreate, canScan, canDelete) {
+            $('#CreateInstance').prop('disabled', !canCreate)
+            $('#ScanWA').prop('disabled', !canScan)
+            $('#HapusWa').prop('disabled', !canDelete)
+        }
 
         function setIdleState() {
             console.log('[WA] setIdleState - SAVED_INSTANCE =', SAVED_INSTANCE)
-            $('#HapusWa, #ScanWA').hide()
-            $('#CreateInstance').show()
+            // Belum ada data WhatsApp: hanya "Buat Instance" yang aktif.
+            setWaButtons(true, false, false)
             ListContainer.html('<li>Pastikan WhatsApp Gateway menyala.</li>')
         }
 
         function setActiveState(instance) {
             console.log('[WA] setActiveState -', instance)
-            $('#CreateInstance, #ScanWA').hide()
-            $('#HapusWa').show()
+            // Instance sudah ada dan terhubung: jangan buat instance baru.
+            setWaButtons(false, false, true)
             ListContainer.html('<li class="text-success fw-bold text-sm">Whatsapp Aktif (' + instance + ')</li>')
         }
 
         function setPendingState(instance) {
             console.log('[WA] setPendingState -', instance)
-            $('#CreateInstance').hide()
-            $('#HapusWa, #ScanWA').show()
+            // Instance sudah ada tapi belum terhubung: Scan & Hapus aktif,
+            // "Buat Instance" dinonaktifkan agar tidak dobel.
+            setWaButtons(false, true, true)
             ListContainer.html('<li>Menunggu koneksi ke WhatsApp...</li>')
         }
 
-        function pollConnectionState(instance) {
-            pollInterval = setInterval(() => {
-                $.ajax({
-                    type: 'GET',
-                    url: '/pengaturan/whatsapp/connection_state',
-                    success: function(res) {
-                        console.log('Connection state:', res)
-                        if (res.state === 'open') {
-                            clearInterval(pollInterval)
-                            ListContainer.html('<li class="text-success fw-bold text-sm">Whatsapp Aktif</li>')
-                            $('#QrCode').attr('src', '/assets/img/qr.png')
-                            setActiveState(instance)
-                            Toastr('success', 'WhatsApp berhasil terhubung')
+        let pollAttempts = 0
+        let qrShown = false
 
-                            setTimeout(() => {
-                                if ($('#ModalScanWA').hasClass('show')) {
-                                    $('#ModalScanWA').modal('hide')
-                                }
-                            }, 1000)
-                        } else if (res.state === 'close' || res.state === 'refused') {
-                            clearInterval(pollInterval)
-                            Toastr('error', 'Koneksi ditutup oleh gateway')
-                        }
-                    },
-                    error: function() {
-                        console.warn('Polling error')
-                    }
-                })
-            }, 3000)
+        function stopPolling() {
+            if (pollInterval) {
+                clearInterval(pollInterval)
+                pollInterval = null
+            }
         }
 
-        function pollQr() {
-            if (qrPollInterval) {
-                clearInterval(qrPollInterval)
+        function applyQr(qr) {
+            if (!qr) return false
+            $('#QrCode').attr('src', qr.startsWith('data:') ? qr : 'data:image/png;base64,' + qr)
+            ListContainer.html('<li class="text-success fw-bold text-sm">Scan QR dari WhatsApp</li>')
+            if (!qrShown) {
+                qrShown = true
+                Toastr('success', 'QR siap, silakan scan dari WhatsApp')
             }
+            return true
+        }
 
-            let attempts = 0
-            qrPollInterval = setInterval(() => {
-                attempts++
-                if (attempts > 30) {
-                    clearInterval(qrPollInterval)
+        function pollInstanceState(instance) {
+            $.ajax({
+                type: 'GET',
+                url: '/pengaturan/whatsapp/instance_state',
+                success: function(res) {
+                    console.log('Instance state:', res)
+
+                    if (res && res.state === 'open') {
+                        stopPolling()
+                        ListContainer.html('<li class="text-success fw-bold text-sm">Whatsapp Aktif</li>')
+                        $('#QrCode').attr('src', '/assets/img/qr.png')
+                        setActiveState(instance)
+                        Toastr('success', 'WhatsApp berhasil terhubung')
+
+                        setTimeout(function() {
+                            if ($('#ModalScanWA').hasClass('show')) {
+                                $('#ModalScanWA').modal('hide')
+                            }
+                        }, 1000)
+                        return
+                    }
+
+                    if (res && res.success === false) {
+                        // Error sementara dari gateway (mis. 502/503) jangan
+                        // langsung menghentikan sesi scan.
+                        ListContainer.html('<li class="text-warning fw-bold text-sm">' +
+                            escapeHtml(res.msg || 'Menunggu gateway...') + '</li>')
+                        return
+                    }
+
+                    if (applyQr(res && res.qr)) {
+                        return
+                    }
+
+                    // connecting / close / refused adalah kondisi sementara
+                    // selama QR belum dipindai. Tetap polling, jangan hentikan.
+                    if (res && (res.state === 'close' || res.state === 'refused')) {
+                        ListContainer.html('<li class="text-warning fw-bold text-sm">Koneksi terputus sementara. Menunggu gateway...</li>')
+                    } else {
+                        ListContainer.html('<li>Menunggu koneksi ke WhatsApp...</li>')
+                    }
+                },
+                error: function(xhr) {
+                    console.warn('Polling instance state error', xhr)
+                    ListContainer.html('<li class="text-warning fw-bold text-sm">Menunggu gateway... (' +
+                        (xhr.status || 'network') + ')</li>')
+                }
+            })
+        }
+
+        function startPolling(instance) {
+            stopPolling()
+            pollAttempts = 0
+            qrShown = false
+
+            // Panggil sekali langsung agar QR tidak menunggu interval pertama.
+            pollInstanceState(instance)
+
+            pollInterval = setInterval(function() {
+                pollAttempts++
+
+                // ~5 menit. Setelah itu minta user refresh QR manual.
+                if (pollAttempts > 120) {
+                    stopPolling()
+                    ListContainer.html('<li class="text-danger fw-bold text-sm">QR kedaluwarsa. Klik Refresh QR untuk memuat ulang.</li>')
                     return
                 }
 
-                $.ajax({
-                    type: 'GET',
-                    url: '/pengaturan/whatsapp/qr',
-                    success: function(res) {
-                        console.log('QR poll:', res)
-                        if (!res.success) {
-                            clearInterval(qrPollInterval)
-                            ListContainer.html('<li class="text-danger fw-bold text-sm">' + (res.msg || 'Gagal memuat QR dari gateway.') + '</li>')
-                            Toastr('error', res.msg || 'Gagal memuat QR dari gateway.')
-                            return
-                        }
-                        if (res.qr) {
-                            clearInterval(qrPollInterval)
-                            $('#QrCode').attr('src', res.qr.startsWith('data:') ? res.qr : 'data:image/png;base64,' + res.qr)
-                            ListContainer.html('<li class="text-success fw-bold text-sm">Scan QR dari WhatsApp</li>')
-                            Toastr('success', 'QR siap, silakan scan dari WhatsApp')
-                        }
-                    },
-                    error: function() {
-                        console.warn('QR poll error')
-                    }
-                })
-            }, 2000)
+                pollInstanceState(instance)
+            }, 2500)
         }
 
         $(document).ready(function() {
             CKEDITOR.replace('editor_spk');
             CKEDITOR.replace('editor_calk');
+
+            // Hentikan polling saat modal scan ditutup agar tidak membanjiri gateway.
+            $('#ModalScanWA').on('hidden.bs.modal', function() {
+                stopPolling()
+            });
 
             window.escapeHtml = function(str) {
                 if (str === null || str === undefined) return ''
@@ -440,7 +471,7 @@
             if (SAVED_INSTANCE) {
                 $.ajax({
                     type: 'GET',
-                    url: '/pengaturan/whatsapp/connection_state',
+                    url: '/pengaturan/whatsapp/instance_state',
                     success: function(res) {
                         console.log('Initial state:', res)
                         if (res.state === 'open') {
@@ -453,6 +484,11 @@
                         setPendingState(SAVED_INSTANCE)
                     }
                 })
+            } else if (HAS_WA) {
+                // Baris WhatsApp ada tapi nama instance kosong: jangan buat
+                // instance baru, arahkan user untuk hapus lalu buat ulang.
+                setWaButtons(false, false, true)
+                ListContainer.html('<li class="text-warning fw-bold text-sm">Data WhatsApp ada tetapi nama instance kosong. Hapus lalu buat ulang.</li>')
             } else {
                 setIdleState()
             }
@@ -489,10 +525,7 @@
 
                                 setPendingState(res.instance)
                                 $('#ModalScanWA').modal('show')
-                                pollConnectionState(res.instance)
-                                if (! res.qr) {
-                                    pollQr()
-                                }
+                                startPolling(res.instance)
                             } else {
                                 Swal.fire({
                                     icon: 'error',
@@ -513,7 +546,7 @@
                             } catch (e) {
                                 body = xhr && xhr.responseText ? xhr.responseText : null
                             }
-                            var headline = 'Gagal terhubung ke gateway Evolution.'
+                            var headline = 'Gagal terhubung ke gateway WhatsApp.'
                             if (xhr && xhr.status) {
                                 headline += ' (HTTP ' + xhr.status + ')'
                             }
@@ -553,31 +586,7 @@
             $('#QrCode').attr('src', '/assets/img/qr.png')
             ListContainer.html('<li>Menunggu QR dari gateway...</li>')
 
-            $.ajax({
-                type: 'GET',
-                url: '/pengaturan/whatsapp/qr',
-                success: function(res) {
-                    console.log('[WA] /qr response:', res)
-                    if (!res.success) {
-                        ListContainer.html('<li class="text-danger fw-bold text-sm">' + (res.msg || 'Gagal memuat QR dari gateway.') + '</li>')
-                        Toastr('error', res.msg || 'Gagal memuat QR dari gateway.')
-                        return
-                    }
-                    if (res.qr) {
-                        $('#QrCode').attr('src', res.qr.startsWith('data:') ? res.qr : 'data:image/png;base64,' + res.qr)
-                        ListContainer.html('<li class="text-success fw-bold text-sm">Scan QR dari WhatsApp</li>')
-                    } else {
-                        ListContainer.html('<li>Menunggu QR dari gateway...</li>')
-                        pollQr()
-                    }
-                    pollConnectionState(SAVED_INSTANCE)
-                },
-                error: function(xhr) {
-                    console.error('[WA] /qr error:', xhr)
-                    ListContainer.html('<li class="text-danger fw-bold text-sm">Gagal terhubung ke gateway (' + xhr.status + ').</li>')
-                    Toastr('error', 'Gagal terhubung ke gateway (' + xhr.status + ').')
-                }
-            })
+            startPolling(SAVED_INSTANCE)
         })
 
         $(document).on('click', '#RefreshQR', function(e) {
@@ -589,27 +598,7 @@
             }, 2000)
             ListContainer.html('Menyegarkan Kode QR...')
 
-            $.ajax({
-                type: 'GET',
-                url: '/pengaturan/whatsapp/qr',
-                success: function(res) {
-                    if (!res.success) {
-                        ListContainer.html('<li class="text-danger fw-bold text-sm">' + (res.msg || 'Gagal memuat QR dari gateway.') + '</li>')
-                        Toastr('error', res.msg || 'Gagal memuat QR dari gateway.')
-                        return
-                    }
-                    if (res.qr) {
-                        $('#QrCode').attr('src', res.qr.startsWith('data:') ? res.qr : 'data:image/png;base64,' + res.qr)
-                        ListContainer.html('<li class="text-success fw-bold text-sm">Scan QR dari WhatsApp</li>')
-                    } else {
-                        ListContainer.html('<li>QR belum tersedia, coba lagi beberapa detik.</li>')
-                    }
-                },
-                error: function(xhr) {
-                    ListContainer.html('<li class="text-danger fw-bold text-sm">Gagal terhubung ke gateway (' + xhr.status + ').</li>')
-                    Toastr('error', 'Gagal terhubung ke gateway (' + xhr.status + ').')
-                }
-            })
+            startPolling(SAVED_INSTANCE)
         })
 
         $(document).on('click', '#HapusWa', function(e) {
@@ -624,7 +613,7 @@
                 icon: 'error'
             }).then((result) => {
                 if (result.isConfirmed) {
-                    if (pollInterval) clearInterval(pollInterval)
+                    stopPolling()
                     $.post('/pengaturan/whatsapp/delete_session', {
                         _token: '{{ csrf_token() }}'
                     }, function() {
@@ -696,6 +685,19 @@
 
             var logo = $(this).get(0).files[0]
             if (logo) {
+                var allowedTypes = ['image/jpeg', 'image/jpg', 'image/png']
+                if (logo.type && allowedTypes.indexOf(logo.type) === -1) {
+                    Toastr('error', 'Format logo harus JPG, JPEG, atau PNG.')
+                    $(this).val('')
+                    return
+                }
+
+                if (logo.size > 4 * 1024 * 1024) {
+                    Toastr('error', 'Ukuran logo maksimal 4MB.')
+                    $(this).val('')
+                    return
+                }
+
                 var form = $('#FormLogo')
                 var formData = new FormData(document.querySelector('#FormLogo'));
                 $.ajax({
@@ -721,6 +723,14 @@
                         } else {
                             Toastr('error', result.msg)
                         }
+                    },
+                    error: function(xhr) {
+                        var msg = (xhr.responseJSON && xhr.responseJSON.msg) ||
+                            'Logo gagal diperbarui.'
+                        Toastr('error', msg)
+                    },
+                    complete: function() {
+                        $('#logo_kec').val('')
                     }
                 })
             }

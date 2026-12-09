@@ -549,33 +549,23 @@
             });
         })
 
-        const WA_INSTANCE = encodeURIComponent(@json($wa_instance_name ?? ''))
-        const WA_URL = @json(rtrim($api ?? '', '/')) + '/message/sendText/' + WA_INSTANCE
-
         function sendMsg(number, nama, msg, repeat = 0) {
-            const randomDelay = 1500 + Math.floor(Math.random() * 2000)
             $.ajax({
                 type: 'POST',
-                url: WA_URL,
+                url: '/wa/send',
                 timeout: 0,
-                headers: {
-                    'apikey': '{{ $api_key }}'
-                },
-                contentType: 'application/json',
-                data: JSON.stringify({
+                data: {
+                    _token: '{{ csrf_token() }}',
                     number: WaNormalizeNumber(number),
-                    text: msg,
-                    delay: randomDelay
-                }),
+                    text: msg
+                },
                 success: function(result) {
                     var reason = WaErrorReason(result)
                     if (!reason) {
                         MultiToast('success', 'Pesan untuk Nasabah ' + nama + ' berhasil dikirim')
                     } else {
                         if (repeat < 1) {
-                            setTimeout(function() {
-                                sendMsg(number, nama, msg, repeat + 1)
-                            }, 2000)
+                            setTimeout(function() { sendMsg(number, nama, msg, repeat + 1) }, 2000)
                         } else {
                             MultiToast('error', 'Pesan untuk ' + nama + ' gagal — ' + reason)
                         }
@@ -584,15 +574,14 @@
                 error: function(xhr) {
                     console.error('[WA] Gagal kirim ke', number, '(', nama, ') —', WaErrText(xhr))
                     if (repeat < 1) {
-                        setTimeout(function() {
-                            sendMsg(number, nama, msg, repeat + 1)
-                        }, 2000)
+                        setTimeout(function() { sendMsg(number, nama, msg, repeat + 1) }, 2000)
                     } else {
                         MultiToast('error', 'Pesan untuk ' + nama + ' gagal — ' + WaErrText(xhr))
                     }
                 }
             })
         }
+
 
         if (pinkel != 0) {
             $('#id').trigger('change')

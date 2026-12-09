@@ -23,6 +23,7 @@ use App\Http\Controllers\PinjamanAnggotaController;
 use App\Http\Controllers\PinjamanIndividuController;
 use App\Http\Controllers\PinjamanKelompokController;
 use App\Http\Controllers\SopController;
+use App\Http\Controllers\WhatsappController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\AgentController;
 use App\Http\Controllers\ExcelController;
@@ -239,10 +240,12 @@ Route::put('/pengaturan/calk/{kec}', [SopController::class, 'calk'])->middleware
 Route::put('/pengaturan/kustomisasi_calk/{kec}', [SopController::class, 'kustomisasiCalk'])->middleware('auth', 'is_aktif');
 
 Route::post('/pengaturan/whatsapp/save_device', [SopController::class, 'save_whatsapp_session'])->middleware('auth');
-Route::get('/pengaturan/whatsapp/connection_state', [SopController::class, 'evolution_connection_state'])->middleware('auth');
-Route::get('/pengaturan/whatsapp/qr', [SopController::class, 'evolution_qr'])->middleware('auth');
+Route::get('/pengaturan/whatsapp/instance_state', [WhatsappController::class, 'instanceState'])->middleware('auth');
 Route::post('/pengaturan/whatsapp/delete_session', [SopController::class, 'delete_whatsapp_session'])->middleware('auth');
-Route::post('/pengaturan/whatsapp/{token}', [SopController::class, 'whatsapp'])->middleware('auth', 'is_aktif');
+
+Route::post('/wa/send', [WhatsappController::class, 'sendMessage'])->middleware('auth');
+Route::post('/wa/send-bulk', [WhatsappController::class, 'sendMessages'])->middleware('auth');
+Route::get('/wa/history', [WhatsappController::class, 'historyMessage'])->middleware('auth');
 
 Route::get('/pengaturan/invoice', [SopController::class, 'invoice'])->middleware('auth', 'is_aktif');
 Route::get('/pengaturan/{inv}/invoice', [SopController::class, 'detailInvoice'])->middleware('auth', 'is_aktif');

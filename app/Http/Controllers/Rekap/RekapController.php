@@ -133,13 +133,8 @@ class RekapController extends Controller
         }
 
         $title = Session::get('nama_rekap') . ' Page';
-        $api = env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com');
-        $api_key = env('WA_GATEWAY_API_KEY');
 
-        $wa = \App\Models\Whatsapp::where('lokasi', Session::get('lokasi'))->first();
-        $wa_instance_name = $wa->instance_name ?? null;
-
-        return view('rekap.index')->with(compact('title', 'saldo_kec', 'total', 'keuangan', 'api', 'api_key', 'wa_instance_name'));
+        return view('rekap.index')->with(compact('title', 'saldo_kec', 'total', 'keuangan'));
     }
 
     public function tandaTangan()

@@ -72,13 +72,7 @@ class TransaksiController extends Controller
             $pinkel = '0';
         }
     
-        $api = env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com');
-        $api_key = env('WA_GATEWAY_API_KEY');
-
-        $wa = \App\Models\Whatsapp::where('lokasi', Session::get('lokasi'))->first();
-        $wa_instance_name = $wa->instance_name ?? null;
-
-        return view('transaksi.jurnal_angsuran.index')->with(compact('title', 'rekening', 'pinkel', 'kec', 'api', 'api_key', 'wa_instance_name'));
+        return view('transaksi.jurnal_angsuran.index')->with(compact('title', 'rekening', 'pinkel', 'kec'));
     }
 
     public function jurnalAngsuranIndividu()
@@ -98,13 +92,7 @@ class TransaksiController extends Controller
             $pinkel = '0';
         }
 
-        $api = env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com');
-        $api_key = env('WA_GATEWAY_API_KEY');
-
-        $wa = \App\Models\Whatsapp::where('lokasi', Session::get('lokasi'))->first();
-        $wa_instance_name = $wa->instance_name ?? null;
-
-        return view('transaksi.jurnal_angsuran.individu.index')->with(compact('title', 'rekening', 'pinkel', 'kec', 'api', 'api_key', 'wa_instance_name'));
+        return view('transaksi.jurnal_angsuran.individu.index')->with(compact('title', 'rekening', 'pinkel', 'kec'));
     }
 
     public function ebudgeting()
@@ -1143,11 +1131,6 @@ class TransaksiController extends Controller
                 'number' => $pinkel->kelompok->telpon,
                 'nama_kelompok' => $pinkel->kelompok->nama_kelompok,
                 'pesan' => $pesan,
-                'instance' => optional(\App\Models\Whatsapp::where('lokasi', $kec->id)->first())->instance_name,
-                'apikey' => env('WA_GATEWAY_API_KEY'),
-                'url' => optional(\App\Models\Whatsapp::where('lokasi', $kec->id)->first())->instance_name
-                    ? rtrim(env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com'), '/').'/message/sendText/'.optional(\App\Models\Whatsapp::where('lokasi', $kec->id)->first())->instance_name
-                    : null,
             ]);
         } catch (\Exception $e) {
             DB::rollback();

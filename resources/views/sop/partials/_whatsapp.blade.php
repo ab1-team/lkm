@@ -95,13 +95,13 @@
 </script>
 
 <div class="d-flex justify-content-end">
-    <button type="button" id="HapusWa" class="btn btn-sm btn-danger mb-0 me-2" style="display: none;">
+    <button type="button" id="HapusWa" class="btn btn-sm btn-danger mb-0 me-2" disabled>
         Hapus Whatsapp
     </button>
-    <button type="button" id="ScanWA" class="btn btn-sm btn-info mb-0 me-2" style="display: none;">
+    <button type="button" id="ScanWA" class="btn btn-sm btn-info mb-0 me-2" disabled>
         Scan Whatsapp
     </button>
-    <button type="button" id="CreateInstance" class="btn btn-sm btn-primary mb-0 me-2" style="display: none;">
+    <button type="button" id="CreateInstance" class="btn btn-sm btn-primary mb-0 me-2" disabled>
         Buat Instance
     </button>
     <button type="button" id="SimpanWhatsapp" data-target="#FormScanWhatsapp"

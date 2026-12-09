@@ -11,6 +11,7 @@ use App\Models\TandaTanganDokumen;
 use App\Models\DokumenPinjaman;
 use App\Models\User;
 use App\Models\Whatsapp;
+use App\Services\WhatsappGateway;
 use App\Utils\Pinjaman;
 use App\Utils\QrTtdHelper;
 use App\Utils\Tanggal;
@@ -25,17 +26,18 @@ use Yajra\DataTables\DataTables;
 
 class SopController extends Controller
 {
+    public function __construct(private WhatsappGateway $whatsappGateway)
+    {
+    }
+
     public function index()
     {
-        $api = env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com');
-        $api_key = env('WA_GATEWAY_API_KEY');
-
         $kec = Kecamatan::where('id', Session::get('lokasi'))->with('ttd', 'wa_session')->first();
-        $token = "LKM-" . str_replace('.', '', $kec->kd_kec) . '-' . str_pad($kec->id, 4, '0', STR_PAD_LEFT);
         $keywordSPK = Pinjaman::spk();
         $fungsiSPK = Pinjaman::fungsi();
 
         $instance_name = $kec->wa_session->instance_name ?? null;
+        $has_wa = $kec->wa_session !== null;
 
         $lokasi = Session::get('lokasi');
         $jenisSimpananList = JenisSimpanan::where(function ($q) use ($lokasi) {
@@ -46,7 +48,7 @@ class SopController extends Controller
             ->get();
 
         $title = "Personalisasi SOP";
-        return view('sop.index')->with(compact('title', 'kec', 'api', 'token', 'keywordSPK', 'fungsiSPK', 'api_key', 'instance_name', 'jenisSimpananList'));
+        return view('sop.index')->with(compact('title', 'kec', 'keywordSPK', 'fungsiSPK', 'instance_name', 'has_wa', 'jenisSimpananList'));
     }
 
     public function users()
@@ -515,40 +517,92 @@ class SopController extends Controller
 
     public function logo(Request $request, Kecamatan $kec)
     {
-        $data = $request->only([
-            'logo_kec'
+        $validate = Validator::make($request->all(), [
+            'logo_kec' => 'required|image|mimes:jpg,jpeg,png|max:4096',
+        ], [
+            'logo_kec.required' => 'Pilih file logo terlebih dahulu.',
+            'logo_kec.image' => 'File yang diunggah harus berupa gambar.',
+            'logo_kec.mimes' => 'Format logo harus JPG, JPEG, atau PNG.',
+            'logo_kec.max' => 'Ukuran logo maksimal 4MB.',
         ]);
 
-        $validate = Validator::make($data, [
-            'logo_kec' => 'required|image|mimes:jpg,png,jpeg|max:4096'
-        ]);
-
-        if ($request->file('logo_kec')->isValid()) {
-            $extension = $request->file('logo_kec')->getClientOriginalExtension();
-
-            $filename = time() . '_' . $kec->id . '_' . date('Ymd') . '.' . $extension;
-            $path = $request->file('logo_kec')->storeAs('logo', $filename, 'public');
-
-            if (Storage::exists('logo/' . $kec->logo)) {
-                if ($kec->logo != '1.png') {
-                    Storage::delete('logo/' . $kec->logo);
-                }
-            }
-
-            $kecamatan = Kecamatan::where('id', $kec->id)->update([
-                'logo' => str_replace('logo/', '', $path)
-            ]);
-
-            Session::put('logo', str_replace('logo/', '', $path));
+        if ($validate->fails()) {
             return response()->json([
-                'success' => true,
-                'msg' => 'Logo berhasil diperbarui.'
-            ]);
+                'success' => false,
+                'msg' => $validate->errors()->first(),
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $file = $request->file('logo_kec');
+        if (!$file || !$file->isValid()) {
+            return response()->json([
+                'success' => false,
+                'msg' => 'File logo tidak valid atau gagal diunggah.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        // Jangan percaya ekstensi dari client. Tentukan format dari isi file
+        // agar WebP (atau file lain) tidak tersimpan dengan nama .png.
+        $imageInfo = @getimagesize($file->getRealPath());
+        $imageType = $imageInfo[2] ?? null;
+        $extensions = [
+            IMAGETYPE_JPEG => 'jpg',
+            IMAGETYPE_PNG => 'png',
+        ];
+
+        if (!isset($extensions[$imageType])) {
+            return response()->json([
+                'success' => false,
+                'msg' => 'Format logo harus JPG, JPEG, atau PNG.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $filename = time() . '_' . $kec->id . '_' . date('Ymd') . '.' . $extensions[$imageType];
+
+        try {
+            $path = $file->storeAs('logo', $filename, 'public');
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'success' => false,
+                'msg' => 'Logo gagal disimpan. Periksa permission folder storage.',
+            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+
+        if (!$path) {
+            return response()->json([
+                'success' => false,
+                'msg' => 'Logo gagal disimpan. Periksa permission folder storage.',
+            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+
+        $logo = basename($path);
+        $oldLogo = $kec->logo;
+
+        try {
+            $kec->logo = $logo;
+            $kec->save();
+        } catch (\Throwable $e) {
+            Storage::disk('public')->delete($path);
+            report($e);
+
+            return response()->json([
+                'success' => false,
+                'msg' => 'Logo gagal diperbarui.',
+            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+
+        Session::put('logo', $logo);
+
+        if ($oldLogo && $oldLogo !== '1.png' && $oldLogo !== $logo) {
+            Storage::disk('public')->delete('logo/' . $oldLogo);
         }
 
         return response()->json([
-            'success' => false,
-            'msg' => 'Logo gagal diperbarui'
+            'success' => true,
+            'msg' => 'Logo berhasil diperbarui.',
+            'logo' => $logo,
         ]);
     }
 
@@ -712,14 +766,6 @@ class SopController extends Controller
             'uploaded'  => false,
         ]);
     }
-    public function whatsapp($token)
-    {
-        return response()->json([
-            'success' => true,
-            'msg' => 'Legacy endpoint disabled. Use Evolution API endpoints.',
-        ]);
-    }
-
     public function ttdDokumen(Request $request)
     {
         $title = "Pengaturan Tanda Tangan Dokumen";
@@ -1011,289 +1057,93 @@ class SopController extends Controller
     public function save_whatsapp_session(Request $request)
     {
         $lokasi = Session::get('lokasi');
+
         if (! $lokasi) {
-            return response()->json(['success' => false, 'msg' => 'Lokasi session tidak ditemukan']);
+            return response()->json(['success' => false, 'msg' => 'Lokasi session tidak ditemukan'], 422);
         }
 
         $kec = Kecamatan::where('id', $lokasi)->first();
         if (! $kec) {
-            return response()->json(['success' => false, 'msg' => 'Kecamatan tidak ditemukan']);
+            return response()->json(['success' => false, 'msg' => 'Kecamatan tidak ditemukan'], 422);
         }
 
-        $apiKey = env('WA_GATEWAY_API_KEY');
-        $base = rtrim(env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com'), '/');
-
-        if (! $apiKey) {
-            return response()->json(['success' => false, 'msg' => 'WA_GATEWAY_API_KEY belum di-set di .env']);
+        if (! $this->whatsappGateway->isConfigured()) {
+            return response()->json([
+                'success' => false,
+                'msg' => 'WA_GATEWAY_API_KEY belum di-set di .env',
+            ], 503);
         }
 
-        $instanceName = 'lkm_'.\Illuminate\Support\Str::slug($kec->nama_lembaga_sort ?? $kec->nama_kec ?? 'lkm')
-            .'-'.$kec->id
-            .'-'.\Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(4));
+        $namaLembaga = $kec->nama_lembaga_sort ?: ($kec->nama_kec ?: '');
+        $slug = \Illuminate\Support\Str::slug((string) $namaLembaga);
+        if ($slug === '') {
+            $slug = 'lkm';
+        }
+
+        // Format wajib: app-{slug(nama_lembaga_sort)}-{id kecamatan}
+        $instanceName = 'app-'.$slug.'-'.$kec->id;
+
+        $result = $this->whatsappGateway->createInstance($instanceName, (string) $lokasi);
+
+        if (! $this->whatsappGateway->isSuccess($result)) {
+            return response()->json([
+                'success' => false,
+                'msg' => 'Gagal membuat instance: '.$this->whatsappGateway->errorMessage($result),
+            ], 502);
+        }
+
+        $data = $this->whatsappGateway->instanceData($result['body']);
+        $resolvedName = $data['name'] ?: $instanceName;
+        $qr = $data['qr'];
+        $pairingCode = $data['pairingCode'];
+        $state = $data['state'] ?: 'connecting';
 
         try {
-            // NOTE: enpii Cloudflare WAF blocks User-Agent: GuzzleHttp/7 → use browser-like UA.
-            $client = new \GuzzleHttp\Client([
-                'timeout' => 15,
-                'http_errors' => false,
-                'headers' => [
-                    'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                ],
-            ]);
-
-            $createRes = $client->post($base.'/instance/create', [
-                'headers' => [
-                    'apikey' => $apiKey,
-                    'Content-Type' => 'application/json',
-                    'Accept' => 'application/json',
-                ],
-                'body' => json_encode([
-                    'instanceName' => $instanceName,
-                    'qrcode' => true,
-                    'integration' => 'WHATSAPP-BAILEYS',
-                    'token' => (string) \Illuminate\Support\Str::uuid(),
-                ]),
-            ]);
-
-            $createBodyRaw = (string) $createRes->getBody();
-            $createBody = json_decode($createBodyRaw, true);
-            \Log::info('Evolution create instance', [
-                'instance' => $instanceName,
-                'endpoint' => $base.'/instance/create',
-                'status' => $createRes->getStatusCode(),
-                'has_qr' => ! empty($createBody['qrcode']['base64'] ?? null),
-            ]);
-
-            $createStatus = $createRes->getStatusCode();
-            if ($createStatus !== 200 && $createStatus !== 201 && $createStatus !== 403 && $createStatus !== 409) {
-                $errMsg = $createBody['response']['message'] ?? $createBodyRaw;
-                if (is_array($errMsg)) {
-                    $errMsg = json_encode($errMsg);
-                }
-
-                \Log::warning('Evolution create instance non-success', [
-                    'instance' => $instanceName,
-                    'status' => $createStatus,
-                    'body' => $createBodyRaw,
-                ]);
-
-                return response()->json([
-                    'success' => false,
-                    'msg' => 'Gagal membuat instance (HTTP '.$createStatus.'): '.$errMsg,
-                ]);
-            }
-
-            // Per Evolution v2 schema: create response already contains qrcode.base64 at root.
-            // If 403 (instance exists) or qrcode.base64 missing, poll /connect/{name}.
-            $qr = $createBody['qrcode']['base64'] ?? null;
-            $pairingCode = $createBody['qrcode']['pairingCode'] ?? ($createBody['qrcode']['code'] ?? null);
-            $connectBody = $createBody;
-
-            if (! $qr) {
-                try {
-                    $client->post($base.'/instance/restart/'.$instanceName, [
-                        'headers' => ['apikey' => $apiKey, 'Accept' => 'application/json'],
-                    ]);
-                } catch (\Exception $e) {
-                    \Log::warning('Evolution restart error: '.$e->getMessage());
-                }
-
-                for ($i = 0; $i < 5; $i++) {
-                    sleep(2);
-                    $connectRes = $client->get($base.'/instance/connect/'.$instanceName, [
-                        'headers' => ['apikey' => $apiKey, 'Accept' => 'application/json'],
-                    ]);
-                    $connectBodyRaw = (string) $connectRes->getBody();
-                    $connectBody = json_decode($connectBodyRaw, true);
-                    \Log::info('Evolution connect', [
-                        'attempt' => $i + 1,
-                        'status' => $connectRes->getStatusCode(),
-                        'has_qr' => ! empty($connectBody['qrcode']['base64'] ?? null),
-                    ]);
-
-                    $qr = $connectBody['qrcode']['base64']
-                        ?? $connectBody['base64']
-                        ?? null;
-                    $pairingCode = $connectBody['qrcode']['pairingCode']
-                        ?? $connectBody['pairingCode']
-                        ?? $connectBody['qrcode']['code']
-                        ?? $connectBody['code']
-                        ?? null;
-
-                    if ($qr) {
-                        break;
-                    }
-                }
-            }
-
-            Whatsapp::updateOrCreate(
+            // withTrashed agar create ulang setelah hapus tidak meninggalkan
+            // baris soft-deleted dengan lokasi yang sama.
+            $wa = Whatsapp::withTrashed()->updateOrCreate(
                 ['lokasi' => $lokasi],
                 [
                     'nama' => $kec->nama_lembaga_sort ?? 'LKM',
-                    'instance_name' => $instanceName,
+                    'instance_name' => $resolvedName,
                     'status' => 'pending',
                 ]
             );
 
-            return response()->json([
-                'success' => true,
-                'instance' => $instanceName,
-                'qr' => $qr,
-                'pairingCode' => $pairingCode,
-                'state' => $connectBody['instance']['state'] ?? null,
-            ]);
+            if ($wa->trashed()) {
+                $wa->restore();
+            }
         } catch (\Illuminate\Database\QueryException $e) {
             $sqlCode = $e->errorInfo[1] ?? null;
             $isDuplicate = ($sqlCode == 1062) || (isset($e->errorInfo[0]) && $e->errorInfo[0] === '23000');
 
-            \Log::warning('Evolution save_whatsapp_session db error', [
-                'instance' => $instanceName,
-                'endpoint' => $base.'/instance/create',
-                'class' => get_class($e),
+            \Log::warning('Whatsapp save session db error', [
+                'instance' => $resolvedName,
                 'sql_state' => $e->errorInfo[0] ?? null,
                 'sql_code' => $sqlCode,
                 'message' => $e->getMessage(),
             ]);
 
-            if ($isDuplicate) {
-                $msg = 'Nama instance WhatsApp bentrok dengan data lain di database. Silakan hubungi admin untuk dibuatkan nama instance baru.';
-            } else {
-                $msg = 'Kesalahan database saat menyimpan instance: '.$e->getMessage();
-            }
+            $msg = $isDuplicate
+                ? 'Nama instance WhatsApp bentrok dengan data lain di database. Silakan hubungi admin untuk dibuatkan nama instance baru.'
+                : 'Kesalahan database saat menyimpan instance: '.$e->getMessage();
 
             return response()->json(['success' => false, 'msg' => $msg], 500);
-        } catch (\GuzzleHttp\Exception\ConnectException | \GuzzleHttp\Exception\RequestException $e) {
-            \Log::error('Evolution save_whatsapp_session network error', [
-                'instance' => $instanceName,
-                'endpoint' => $base.'/instance/create',
-                'class' => get_class($e),
-                'message' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'msg' => 'Gagal terhubung ke gateway Evolution: '.$e->getMessage(),
-            ], 500);
-        } catch (\Exception $e) {
-            \Log::error('Evolution save_whatsapp_session error', [
-                'instance' => $instanceName,
-                'endpoint' => $base.'/instance/create',
-                'class' => get_class($e),
-                'message' => $e->getMessage(),
-            ]);
-
-            return response()->json(['success' => false, 'msg' => $e->getMessage()], 500);
-        }
-    }
-
-    public function evolution_connection_state(Request $request)
-    {
-        $lokasi = Session::get('lokasi');
-        if (! $lokasi) {
-            return response()->json(['success' => false, 'msg' => 'Lokasi session tidak ditemukan']);
         }
 
-        $wa = Whatsapp::where('lokasi', $lokasi)->first();
-        if (! $wa || ! $wa->instance_name) {
-            return response()->json(['success' => false, 'state' => 'unknown']);
-        }
-
-        $apiKey = env('WA_GATEWAY_API_KEY');
-        $base = rtrim(env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com'), '/');
-
-        if (! $apiKey) {
-            return response()->json(['success' => false, 'msg' => 'WA_GATEWAY_API_KEY belum di-set di .env', 'state' => 'unknown']);
-        }
-
-        try {
-            $client = new \GuzzleHttp\Client([
-                'timeout' => 10,
-                'http_errors' => false,
-                'headers' => [
-                    'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                ],
-            ]);
-            $res = $client->get($base.'/instance/connectionState/'.$wa->instance_name, [
-                'headers' => ['apikey' => $apiKey, 'Accept' => 'application/json'],
-            ]);
-
-            $bodyRaw = (string) $res->getBody();
-            $body = json_decode($bodyRaw, true) ?? [];
-            $state = $body['instance']['state'] ?? ($body['state'] ?? 'unknown');
-
-            if ($state === 'open') {
-                Whatsapp::where('lokasi', $lokasi)->update(['status' => 'connected']);
-            }
-
-            return response()->json([
-                'success' => true,
-                'state' => $state,
-                'raw' => $body,
-            ]);
-        } catch (\Exception $e) {
-            return response()->json(['success' => false, 'msg' => $e->getMessage()], 500);
-        }
-    }
-
-    // Proxy QR / pairingCode for current user's instance. Frontend polls until QR appears.
-    public function evolution_qr(Request $request)
-    {
-        $lokasi = Session::get('lokasi');
-        if (! $lokasi) {
-            return response()->json(['success' => false, 'msg' => 'Lokasi session tidak ditemukan']);
-        }
-
-        $wa = Whatsapp::where('lokasi', $lokasi)->first();
-        if (! $wa || ! $wa->instance_name) {
-            return response()->json(['success' => false, 'qr' => null, 'pairingCode' => null]);
-        }
-
-        $apiKey = env('WA_GATEWAY_API_KEY');
-        $base = rtrim(env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com'), '/');
-
-        if (! $apiKey) {
-            return response()->json(['success' => false, 'msg' => 'WA_GATEWAY_API_KEY belum di-set di .env', 'qr' => null]);
-        }
-
-        try {
-            $client = new \GuzzleHttp\Client([
-                'timeout' => 10,
-                'http_errors' => false,
-                'headers' => [
-                    'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                ],
-            ]);
-
-            $res = $client->get($base.'/instance/connect/'.$wa->instance_name, [
-                'headers' => ['apikey' => $apiKey, 'Accept' => 'application/json'],
-            ]);
-
-            $raw = (string) $res->getBody();
-            $body = json_decode($raw, true) ?? [];
-
-            $qr = $body['qrcode']['base64']
-                ?? $body['base64']
-                ?? null;
-            $pairingCode = $body['qrcode']['pairingCode']
-                ?? $body['pairingCode']
-                ?? $body['qrcode']['code']
-                ?? $body['code']
-                ?? null;
-
-            return response()->json([
-                'success' => true,
-                'qr' => $qr,
-                'pairingCode' => $pairingCode,
-                'state' => $body['instance']['state'] ?? ($body['state'] ?? null),
-            ]);
-        } catch (\Exception $e) {
-            return response()->json(['success' => false, 'msg' => $e->getMessage()], 500);
-        }
+        return response()->json([
+            'success' => true,
+            'instance' => $resolvedName,
+            'qr' => $qr,
+            'pairingCode' => $pairingCode,
+            'state' => $state,
+        ]);
     }
 
     public function delete_whatsapp_session(Request $request)
     {
-        $lokasi = $request->input('lokasi', Session::get('lokasi'));
+        $lokasi = Session::get('lokasi');
+
         if ($lokasi === null || $lokasi === '') {
             return response()->json([
                 'success' => false,
@@ -1303,34 +1153,20 @@ class SopController extends Controller
         }
 
         $wa = Whatsapp::where('lokasi', $lokasi)->first();
-        $apiKey = env('WA_GATEWAY_API_KEY');
-        $base = rtrim(env('WA_GATEWAY_BASE', 'https://wa-gateway.enpiistudio.com'), '/');
 
-        if ($wa && $wa->instance_name && $apiKey) {
-            $client = new \GuzzleHttp\Client([
-                'timeout' => 10,
-                'http_errors' => false,
-                'headers' => [
-                    'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                ],
-            ]);
-            try {
-                $client->delete($base.'/instance/logout/'.$wa->instance_name, [
-                    'headers' => ['apikey' => $apiKey],
-                ]);
-            } catch (\Exception $e) {
-                \Log::warning('Evolution logout error: '.$e->getMessage());
-            }
+        if ($wa && $wa->instance_name && $this->whatsappGateway->isConfigured()) {
+            $result = $this->whatsappGateway->deleteInstance($wa->instance_name);
 
-            try {
-                $client->delete($base.'/instance/delete/'.$wa->instance_name, [
-                    'headers' => ['apikey' => $apiKey],
+            if (! $this->whatsappGateway->isSuccess($result)) {
+                \Log::warning('WA gateway delete instance gagal', [
+                    'instance' => $wa->instance_name,
+                    'status' => $result['status'],
+                    'raw' => $result['raw'],
                 ]);
-            } catch (\Exception $e) {
-                \Log::warning('Evolution delete error: '.$e->getMessage());
             }
         }
 
+        // Response gateway tidak diparse: data lokal tetap dihapus.
         $deleted = Whatsapp::where('lokasi', $lokasi)->delete();
 
         return response()->json([
