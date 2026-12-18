@@ -323,8 +323,8 @@
 
     <script>
         let ListContainer = $('#Pesan')
-        const SAVED_INSTANCE = @json($instance_name)
-        const HAS_WA = @json($has_wa ?? false)
+        const SAVED_INSTANCE = @json($instance_name);
+        const HAS_WA = @json($has_wa ?? false);
 
         let pollInterval = null
 
