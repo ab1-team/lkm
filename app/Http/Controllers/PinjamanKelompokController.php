@@ -288,7 +288,15 @@ class PinjamanKelompokController extends Controller
         $kec = Kecamatan::where('id', Session::get('lokasi'))->first();
         $jenis_jasa = JenisJasa::all();
         $sistem_angsuran = SistemAngsuran::orderByUsage()->get();
-        $jenis_pp = JenisProdukPinjaman::where('lokasi', '0')->orWhere('lokasi', Session::get('lokasi'))->get();
+        $jenis_pp = JenisProdukPinjaman::where(function ($query) {
+            $query->where('lokasi', '0')
+                ->where('kecuali', 'NOT LIKE', '%#'.Session::get('lokasi').'#%');
+        })
+            ->orWhere(function ($query) {
+                $query->where('lokasi', Session::get('lokasi'))
+                    ->where('kecuali', 'NOT LIKE', '%#'.Session::get('lokasi').'#%');
+            })
+            ->get();
 
         $jenis_pp_dipilih = $kelompok->jenis_produk_pinjaman ?? 1;
 
@@ -591,7 +599,15 @@ class PinjamanKelompokController extends Controller
     {
         $jenis_jasa = JenisJasa::all();
         $sistem_angsuran = SistemAngsuran::orderByUsage()->get();
-        $jenis_pp = JenisProdukPinjaman::where('lokasi', '0')->get();
+        $jenis_pp = JenisProdukPinjaman::where(function ($query) {
+            $query->where('lokasi', '0')
+                ->where('kecuali', 'NOT LIKE', '%#'.Session::get('lokasi').'#%');
+        })
+            ->orWhere(function ($query) {
+                $query->where('lokasi', Session::get('lokasi'))
+                    ->where('kecuali', 'NOT LIKE', '%#'.Session::get('lokasi').'#%');
+            })
+            ->get();
 
         $jenis_jasa_dipilih = $perguliran->jenis_jasa;
         $sistem_angsuran_pokok = $perguliran->sistem_angsuran;
