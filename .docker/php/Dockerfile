@@ -21,7 +21,11 @@ RUN docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath gd zip intl
 # Get latest Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
+# Allow git to operate on the bind-mounted repository (host UID differs from container)
+RUN git config --system --add safe.directory /var/www
+
 # Set working directory
 WORKDIR /var/www
 
-USER www-data
+# Run as root so composer/artisan can write to the bind-mounted project
+USER root
