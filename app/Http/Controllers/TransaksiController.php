@@ -23,6 +23,7 @@ use App\Models\Saldo;
 use App\Models\SistemAngsuran;
 use App\Models\Transaksi;
 use App\Models\User;
+use App\Support\Akuntansi\JurnalPemindahanSaldo;
 use App\Utils\Inventaris as UtilsInventaris;
 use App\Utils\Keuangan;
 use App\Utils\Tanggal;
@@ -789,14 +790,44 @@ class TransaksiController extends Controller
                     return response()->json($validate->errors(), Response::HTTP_MOVED_PERMANENTLY);
                 }
 
+                if ((string) $request->sumber_dana === (string) $request->disimpan_ke) {
+                    return response()->json([
+                        'success' => false,
+                        'msg' => 'Kode akun sumber dan tujuan tidak boleh sama'
+                    ]);
+                }
+
+                $rekening = Rekening::whereIn('kode_akun', [
+                    (string) $request->sumber_dana,
+                    (string) $request->disimpan_ke
+                ])->get()->keyBy('kode_akun');
+
+                $rek_sumber = $rekening->get((string) $request->sumber_dana);
+                $rek_tujuan = $rekening->get((string) $request->disimpan_ke);
+
+                if (!$rek_sumber || !$rek_tujuan) {
+                    return response()->json([
+                        'success' => false,
+                        'msg' => 'Akun sumber atau tujuan tidak ditemukan'
+                    ]);
+                }
+
+                $sisi_jurnal = JurnalPemindahanSaldo::tentukanSisi(
+                    (string) $request->sumber_dana,
+                    (string) $request->disimpan_ke,
+                    $rek_sumber->jenis_mutasi ?? null,
+                    $rek_tujuan->jenis_mutasi ?? null,
+                    $request->jenis_transaksi
+                );
+
                 $relasi = '';
                 if ($request->relasi) {
                     $relasi = $request->relasi;
                 }
                 $insert = [
                     'tgl_transaksi' => (string) Tanggal::tglNasional($request->tgl_transaksi),
-                    'rekening_debit' => (string) $request->disimpan_ke,
-                    'rekening_kredit' => (string) $request->sumber_dana,
+                    'rekening_debit' => $sisi_jurnal['rekening_debit'],
+                    'rekening_kredit' => $sisi_jurnal['rekening_kredit'],
                     'idtp' => 0,
                     'id_pinj' => 0,
                     'id_pinj_i' => 0,
