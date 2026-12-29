@@ -18,6 +18,7 @@ use App\Models\SistemAngsuran;
 use App\Models\Supplier;
 use App\Models\Transaksi;
 use App\Models\User;
+use App\Support\Transaksi\IdtpSequence;
 use App\Utils\Keuangan;
 use App\Utils\HitungSistemAngsuran;
 use App\Utils\Pinjaman;
@@ -1285,7 +1286,7 @@ class PinjamanIndividuController extends Controller
         $jangka = $request->jangka;
         $pros_jasa = $request->pros_jasa;
 
-        $last_idtp = Transaksi::where('idtp', '!=', '0')->max('idtp');
+        $idtp = IdtpSequence::next(Session::get('lokasi'));
         $pinj_i = PinjamanAnggota::where('id', $id)->with([
             'anggota',
             'sis_pokok',
@@ -1299,7 +1300,7 @@ class PinjamanIndividuController extends Controller
             'tgl_transaksi' => (string) Tanggal::tglNasional($tgl_resceduling),
             'rekening_debit' => (string) $rekening_1,
             'rekening_kredit' => (string) $rekening_2,
-            'idtp' => $last_idtp + 1,
+            'idtp' => $idtp,
             'id_pinj' => 0,
             'id_pinj_i' => $pinj_i->id,
             'keterangan_transaksi' => (string) 'Angs. Resc. '.$pinj_i->anggota->namadepan.' ('.$pinj_i->id.')',
@@ -1381,7 +1382,7 @@ class PinjamanIndividuController extends Controller
 
     public function hapus(Request $request)
     {
-        $last_idtp = Transaksi::where('idtp', '!=', '0')->max('idtp');
+        $idtp = IdtpSequence::next(Session::get('lokasi'));
         $data = $request->only([
             'id',
             'saldo',
@@ -1427,7 +1428,7 @@ class PinjamanIndividuController extends Controller
             'tgl_transaksi' => (string) Tanggal::tglNasional($data['tgl_penghapusan']),
             'rekening_debit' => (string) $rekening_debit,
             'rekening_kredit' => (string) $rekening_kredit,
-            'idtp' => $last_idtp + 1,
+            'idtp' => $idtp,
             'id_pinj' => 0,
             'id_pinj_i' => $pinj_i->id,
             'keterangan_transaksi' => (string) 'Penghapusan Pinjaman '.$pinj_i->anggota->namadepan.' ('.$pinj_i->id.')',

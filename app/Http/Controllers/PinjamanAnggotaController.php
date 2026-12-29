@@ -11,6 +11,7 @@ use App\Models\PinjamanKelompok;
 use App\Models\RencanaAngsuran;
 use App\Models\StatusPinjaman;
 use App\Models\Transaksi;
+use App\Support\Transaksi\IdtpSequence;
 use App\Utils\HitungSistemAngsuran;
 use App\Utils\Keuangan;
 use App\Utils\Tanggal;
@@ -306,8 +307,7 @@ class PinjamanAnggotaController extends Controller
             $alokasi = $penghapusan->saldo_pinjaman;
         }
 
-        $last_idtp = Transaksi::where('idtp', '!=', '0')->max('idtp');
-        $idtp = $last_idtp + 1;
+        $idtp = IdtpSequence::next(Session::get('lokasi'));
 
         if ($pinjaman->jenis_pp == '1') {
             $poko_debit = '1.1.04.01';

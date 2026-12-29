@@ -16,6 +16,7 @@ use App\Models\RencanaAngsuran;
 use App\Models\SistemAngsuran;
 use App\Models\Transaksi;
 use App\Models\User;
+use App\Support\Transaksi\IdtpSequence;
 use App\Utils\HitungSistemAngsuran;
 use App\Utils\Keuangan;
 use App\Utils\Pinjaman;
@@ -1240,7 +1241,7 @@ class PinjamanKelompokController extends Controller
         $jangka = $request->jangka;
         $pros_jasa = $request->pros_jasa;
 
-        $last_idtp = Transaksi::where('idtp', '!=', '0')->max('idtp');
+        $idtp = IdtpSequence::next(Session::get('lokasi'));
         $pinkel = PinjamanKelompok::where('id', $id)->with([
             'kelompok',
             'sis_pokok',
@@ -1302,7 +1303,7 @@ class PinjamanKelompokController extends Controller
             'tgl_transaksi' => (string) $tgl_resceduling,
             'rekening_debit' => (string) $rekening_1,
             'rekening_kredit' => (string) $rekening_2,
-            'idtp' => $last_idtp + 1,
+            'idtp' => $idtp,
             'id_pinj' => $pinkel->id,
             'id_pinj_i' => '0',
             'keterangan_transaksi' => (string) 'Angs. Resc. '.$pinkel->kelompok->nama_kelompok.' ('.$pinkel->id.')',
@@ -1414,7 +1415,7 @@ class PinjamanKelompokController extends Controller
 
     public function hapus(Request $request)
     {
-        $last_idtp = Transaksi::where('idtp', '!=', '0')->max('idtp');
+        $idtp = IdtpSequence::next(Session::get('lokasi'));
         $data = $request->only([
             'id',
             'saldo',
@@ -1473,7 +1474,7 @@ class PinjamanKelompokController extends Controller
             'tgl_transaksi' => (string) Tanggal::tglNasional($data['tgl_penghapusan']),
             'rekening_debit' => (string) $rekening_debit,
             'rekening_kredit' => (string) $rekening_kredit,
-            'idtp' => $last_idtp + 1,
+            'idtp' => $idtp,
             'id_pinj' => $pinkel->id,
             'id_pinj_i' => '0',
             'keterangan_transaksi' => (string) 'Penghapusan Piutang Kelompok '.$pinkel->kelompok->nama_kelompok.' ('.$pinkel->id.')',

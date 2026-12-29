@@ -24,6 +24,7 @@ use App\Models\SistemAngsuran;
 use App\Models\Transaksi;
 use App\Models\User;
 use App\Support\Akuntansi\JurnalPemindahanSaldo;
+use App\Support\Transaksi\IdtpSequence;
 use App\Utils\Inventaris as UtilsInventaris;
 use App\Utils\Keuangan;
 use App\Utils\Tanggal;
@@ -961,8 +962,7 @@ class TransaksiController extends Controller
 
             $transaksi = [];
 
-            $last_idtp = Transaksi::where('idtp', '!=', '0')->max('idtp');
-            $idtp = $last_idtp + 1;
+            $idtp = IdtpSequence::next(Session::get('lokasi'));
             if ($request->pokok > 0) {
                 $transaksi[] = [
                     'tgl_transaksi' => (string) $tgl_transaksi,
@@ -1266,8 +1266,7 @@ class TransaksiController extends Controller
 
             $transaksi = [];
 
-            $last_idtp = Transaksi::where('idtp', '!=', '0')->max('idtp');
-            $idtp = $last_idtp + 1;
+            $idtp = IdtpSequence::next(Session::get('lokasi'));
             if ($request->pokok > 0) {
                 $transaksi[] = [
                     'tgl_transaksi' => (string) $tgl_transaksi,
@@ -2047,14 +2046,14 @@ class TransaksiController extends Controller
 
     public function reversal(Request $request)
     {
-        $last_idtp = Transaksi::where('idtp', '!=', '0')->max('idtp');
         $idt = $request->rev_idt;
         $idtp = $request->rev_idtp;
         $id_pinj = $request->rev_id_pinj;
-        $idtp_baru = $last_idtp + 1;
+        $idtp_baru = null;
 
         $angsuran = false;
         if ($idtp != '0') {
+            $idtp_baru = IdtpSequence::next(Session::get('lokasi'));
             $trx_reversal = [];
             $pinkel = PinjamanKelompok::where('id', $id_pinj)->with('pinjaman_anggota')->first();
             $transaksi = Transaksi::where('idtp', $idtp)->orderBy('idtp', 'ASC')->get();
@@ -2129,7 +2128,7 @@ class TransaksiController extends Controller
         return response()->json([
             'success' => true,
             'msg' => 'Transaksi Reversal untuk id ' . $idt . ' dengan nominal berhasil.',
-            'idtp' => $last_idtp + 1,
+            'idtp' => $idtp_baru ?? $trx->idtp,
             'tgl_transaksi' => date('Y-m-d'),
             'id_pinkel' => $id_pinj
         ]);
