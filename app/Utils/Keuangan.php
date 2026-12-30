@@ -10,6 +10,7 @@ use App\Models\Rekening;
 use App\Models\Saldo;
 use App\Models\SistemAngsuran;
 use App\Models\Transaksi;
+use App\Support\Ojk\KolektibilitasS274;
 use DB;
 use Session;
 
@@ -627,9 +628,12 @@ class Keuangan
         $sum_saldo_jasa = 0;
 
         $klk = json_decode($kec->kolek, true);
+        $kolek_mode = $data['kolek_mode'] ?? null;
     
         $kolek_items = [];
-        if (is_array($klk)) {
+        if ($kolek_mode === 's274') {
+            $kolek_items = KolektibilitasS274::items();
+        } elseif (is_array($klk)) {
             foreach ($klk as $index => $item) {
                 if (!empty($item['nama'])) {
                     $kolek_items[] = $item;
@@ -777,30 +781,35 @@ class Keuangan
                 $kolek_values[$i] = 0;
             }
 
-            $matched = false;
-            foreach ($kolek_items as $idx => $item) {
-                if (!is_array($item) || !isset($item['durasi'], $item['satuan'])) {
-                    continue;
+            if ($kolek_mode === 's274') {
+                $kolek_index = KolektibilitasS274::indeksKategori($kolek_hari);
+                $kolek_values[$kolek_index] = $saldo_pokok;
+            } else {
+                $matched = false;
+                foreach ($kolek_items as $idx => $item) {
+                    if (!is_array($item) || !isset($item['durasi'], $item['satuan'])) {
+                        continue;
+                    }
+
+                    $durasi = (int) $item['durasi'];
+                    $match = false;
+                
+                    if ($item['satuan'] === 'hari' && isset($kolek_hari) && $kolek_hari < $durasi) {
+                        $match = true;
+                    } elseif ($item['satuan'] === 'bulan' && isset($kolek_bulan) && $kolek_bulan < $durasi) {
+                        $match = true;
+                    }
+
+                    if ($match) {
+                        $kolek_values[$idx] = $saldo_pokok;
+                        $matched = true;
+                        break;
+                    }
                 }
 
-                $durasi = (int) $item['durasi'];
-                $match = false;
-            
-                if ($item['satuan'] === 'hari' && isset($kolek_hari) && $kolek_hari < $durasi) {
-                    $match = true;
-                } elseif ($item['satuan'] === 'bulan' && isset($kolek_bulan) && $kolek_bulan < $durasi) {
-                    $match = true;
+                if (!$matched && $jumlah_kolek > 0) {
+                    $kolek_values[$jumlah_kolek - 1] = $saldo_pokok;
                 }
-
-                if ($match) {
-                    $kolek_values[$idx] = $saldo_pokok;
-                    $matched = true;
-                    break;
-                }
-            }
-
-            if (!$matched && $jumlah_kolek > 0) {
-                $kolek_values[$jumlah_kolek - 1] = $saldo_pokok;
             }
 
             $sum_nunggak_pokok += $tunggakan_pokok;

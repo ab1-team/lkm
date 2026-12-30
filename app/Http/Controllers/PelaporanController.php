@@ -6783,6 +6783,101 @@ class PelaporanController extends Controller
         }
     }
 
+    private function SEOJK_KBP274(array $data)
+    {
+        $thn = $data['tahun'];
+        $bln = $data['bulan'];
+        $hari = $data['hari'];
+        $tgl = $thn . '-' . $bln . '-' . $hari;
+
+        $data['sub_judul'] = 'Tahun ' . Tanggal::tahun($tgl);
+        $data['tgl'] = Tanggal::tahun($tgl);
+        if ($data['bulanan']) {
+            $data['sub_judul'] = 'Periode ' . Tanggal::namaBulan($tgl) . ' ' . Tanggal::tahun($tgl);
+            $data['tgl'] = Tanggal::namaBulan($tgl) . ' ' . Tanggal::tahun($tgl);
+        }
+
+        $data['jenis_pp_i'] = JenisProdukPinjaman::where(function ($query) {
+            $query->where('lokasi', '0')
+                ->where('kecuali', 'NOT LIKE', '%#' . session('lokasi') . '#%');
+        })
+            ->orWhere(function ($query) {
+                $query->where('lokasi', session('lokasi'))
+                    ->where('kecuali', 'NOT LIKE', '%#' . session('lokasi') . '#%');
+            })
+            ->with([
+                'pinjaman_individu' => function ($query) use ($data) {
+                    $tb_pinj_i = 'pinjaman_anggota_' . $data['kec']->id;
+                    $tb_ang = 'anggota_' . $data['kec']->id;
+                    $data['tb_pinj_i'] = $tb_pinj_i;
+
+                    $query->select($tb_pinj_i . '.*', $tb_ang . '.namadepan', $tb_ang . '.nik', 'agent.agent AS nama_agent', 'desa.nama_desa', 'desa.kd_desa', 'desa.kode_desa', 'sebutan_desa.sebutan_desa')
+                        ->join($tb_ang, $tb_ang . '.id', '=', $tb_pinj_i . '.nia')
+                        ->join('agent', $tb_pinj_i . '.id_agent', '=', 'agent.id')
+                        ->join('desa', $tb_ang . '.desa', '=', 'desa.kd_desa')
+                        ->join('sebutan_desa', 'sebutan_desa.id', '=', 'desa.sebutan')
+                        ->whereNotIn($tb_pinj_i . '.sistem_angsuran', SistemAngsuran::idListByJenis('harian'))
+                        ->where(function ($query) use ($data) {
+                            $query->where([
+                                [$data['tb_pinj_i'] . '.status', 'A'],
+                                [$data['tb_pinj_i'] . '.jenis_pinjaman', 'I'],
+                                [$data['tb_pinj_i'] . '.tgl_cair', '<=', $data['tgl_kondisi']]
+                            ])->orwhere([
+                                [$data['tb_pinj_i'] . '.status', 'L'],
+                                [$data['tb_pinj_i'] . '.jenis_pinjaman', 'I'],
+                                [$data['tb_pinj_i'] . '.tgl_cair', '<=', $data['tgl_kondisi']],
+                                [$data['tb_pinj_i'] . '.tgl_lunas', '>=', "$data[tahun]-01-01"]
+                            ])->orwhere([
+                                [$data['tb_pinj_i'] . '.status', 'L'],
+                                [$data['tb_pinj_i'] . '.jenis_pinjaman', 'I'],
+                                [$data['tb_pinj_i'] . '.tgl_lunas', '<=', $data['tgl_kondisi']],
+                                [$data['tb_pinj_i'] . '.tgl_lunas', '>=', "$data[tahun]-01-01"]
+                            ])->orwhere([
+                                [$data['tb_pinj_i'] . '.status', 'R'],
+                                [$data['tb_pinj_i'] . '.jenis_pinjaman', 'I'],
+                                [$data['tb_pinj_i'] . '.tgl_cair', '<=', $data['tgl_kondisi']],
+                                [$data['tb_pinj_i'] . '.tgl_lunas', '>=', "$data[tahun]-01-01"]
+                            ])->orwhere([
+                                [$data['tb_pinj_i'] . '.status', 'R'],
+                                [$data['tb_pinj_i'] . '.jenis_pinjaman', 'I'],
+                                [$data['tb_pinj_i'] . '.tgl_lunas', '<=', $data['tgl_kondisi']],
+                                [$data['tb_pinj_i'] . '.tgl_lunas', '>=', "$data[tahun]-01-01"]
+                            ])->orwhere([
+                                [$data['tb_pinj_i'] . '.status', 'H'],
+                                [$data['tb_pinj_i'] . '.jenis_pinjaman', 'I'],
+                                [$data['tb_pinj_i'] . '.tgl_cair', '<=', $data['tgl_kondisi']],
+                                [$data['tb_pinj_i'] . '.tgl_lunas', '>=', "$data[tahun]-01-01"]
+                            ])->orwhere([
+                                [$data['tb_pinj_i'] . '.status', 'H'],
+                                [$data['tb_pinj_i'] . '.jenis_pinjaman', 'I'],
+                                [$data['tb_pinj_i'] . '.tgl_lunas', '<=', $data['tgl_kondisi']],
+                                [$data['tb_pinj_i'] . '.tgl_lunas', '>=', "$data[tahun]-01-01"]
+                            ]);
+                        })
+                        ->orderBy($tb_ang . '.desa', 'ASC')
+                        ->orderBy($tb_pinj_i . '.id_agent', 'ASC')
+                        ->orderBy($tb_pinj_i . '.tgl_cair', 'ASC');
+                },
+                'pinjaman_individu.saldo' => function ($query) use ($data) {
+                    $query->where('tgl_transaksi', '<=', $data['tgl_kondisi']);
+                },
+                'pinjaman_individu.target' => function ($query) use ($data) {
+                    $query->where('jatuh_tempo', '<=', $data['tgl_kondisi']);
+                }
+            ])->get();
+
+        $data['laporan'] = 'Kolektibilitas Pinjaman (S-274/KO.142/2026)';
+        $view = view('pelaporan.view.seojk.kolekbilitas_pinjaman_274', $data)->render();
+
+        if ($data['type'] == 'pdf') {
+            $paperSize = Session::get('lokasi') == 109 ? [0, 0, 595.28, 935.43] : 'A4';
+            $pdf = PDF::loadHTML($view)->setPaper($paperSize, 'landscape');
+            return $pdf->stream();
+        } else {
+            return $view;
+        }
+    }
+
     private function SEOJK_PTK19(array $data)
     {
         $keuangan = new Keuangan;
@@ -6899,6 +6994,7 @@ class PelaporanController extends Controller
 
     private function SEOJK_PTK41(array $data)
     {
+        $isS274 = !empty($data['_ptk_s274']);
         $keuangan = new Keuangan;
         $thn = $data['tahun'];
         $bln = $data['bulan'];
@@ -6962,7 +7058,7 @@ class PelaporanController extends Controller
 
         $modal_disetor = $keuangan->modal_awal($tgl);
 
-        $tk = $keuangan->tingkat_kesehatan($tgl);
+        $tk = $keuangan->tingkat_kesehatan($tgl, $isS274 ? ['kolek_mode' => 's274'] : []);
         $outstanding_pinjaman = $tk['saldo_pokok'];
         $kolek_items = $tk['kolek_items'];
         $sum_kolek_total = $tk['sum_kolek_total'];
@@ -7244,8 +7340,15 @@ class PelaporanController extends Controller
             'status_pengawasan_alasan' => $status_pengawasan_alasan,
         ];
 
-        $data['laporan'] = 'Penilaian Tingkat Kesehatan & Status Pengawasan';
-        $view = view('pelaporan.view.seojk.penilaian_tingkat_kesehatan_41', $data)->render();
+        $data['laporan'] = $isS274
+            ? 'Penilaian Tingkat Kesehatan (S-274/KO.142/2026)'
+            : 'Penilaian Tingkat Kesehatan & Status Pengawasan';
+        $view = view(
+            $isS274
+                ? 'pelaporan.view.seojk.penilaian_tingkat_kesehatan_274'
+                : 'pelaporan.view.seojk.penilaian_tingkat_kesehatan_41',
+            $data
+        )->render();
 
         if ($data['type'] == 'pdf') {
             $paperSize = Session::get('lokasi') == 109 ? [0, 0, 595.28, 935.43] : 'A4';
@@ -7254,5 +7357,12 @@ class PelaporanController extends Controller
         } else {
             return $view;
         }
+    }
+
+    private function SEOJK_PTK274(array $data)
+    {
+        $data['_ptk_s274'] = true;
+
+        return $this->SEOJK_PTK41($data);
     }
 }
