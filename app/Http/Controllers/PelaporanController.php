@@ -199,6 +199,37 @@ class PelaporanController extends Controller
         }
     }
 
+    private function kelompok(array $data)
+    {
+        $thn = $data['tahun'];
+        $bln = $data['bulan'];
+        $hari = $data['hari'];
+
+        $tgl = $thn . '-' . $bln . '-' . $hari;
+        $data['sub_judul'] = 'Tahun ' . Tanggal::tahun($tgl);
+        $data['tgl'] = Tanggal::tahun($tgl);
+        if ($data['bulanan']) {
+            $data['sub_judul'] = 'Bulan ' . Tanggal::namaBulan($tgl) . ' ' . Tanggal::tahun($tgl);
+            $data['tgl'] = Tanggal::namaBulan($tgl) . ' ' . Tanggal::tahun($tgl);
+        }
+
+        $data['desa'] = Desa::where('kd_kec', $data['kec']->kd_kec)->with([
+            'kelompok' => function ($query) {
+                $query->where('jenis_produk_pinjaman', '!=', '3');
+            },
+            'sebutan_desa'
+        ])->get();
+
+        $view = view('pelaporan.view.basis_data.kelompok', $data)->render();
+
+        if ($data['type'] == 'pdf') {
+            $pdf = PDF::loadHTML($view)->setPaper('A4', 'landscape');
+            return $pdf->stream();
+        } else {
+            return $view;
+        }
+    }
+
     public function preview(Request $request, $lokasi = null)
     {
         if ($lokasi != null) {
@@ -368,9 +399,10 @@ class PelaporanController extends Controller
                 . '_' . $data['tahun']
                 . ($data['bulanan'] ? '_' . $data['bulan'] : '');
 
-            // Laporan OJK: native .xlsx agar kolom NIK/Loan ID tetap string.
-            // Jalur HTML -> .xls tidak dapat mengikat NIK 16 digit sebagai teks.
-            if ($this->isOjkReport($request->laporan)) {
+            // Laporan OJK serta daftar penduduk/kelompok: native .xlsx agar
+            // kolom NIK/KK/telpon tetap teks. Jalur HTML -> .xls tidak dapat
+            // mengikat NIK 16 digit sebagai teks.
+            if ($this->isNativeXlsxReport($request->laporan)) {
                 $filename .= '.xlsx';
 
                 $spreadsheet = (new ExcelExporter)
@@ -404,6 +436,15 @@ class PelaporanController extends Controller
     private function isOjkReport($laporan): bool
     {
         return (string) $laporan === '20' || (string) $laporan === '21';
+    }
+
+    /**
+     * Laporan yang diekspor sebagai native .xlsx (bukan HTML .xls).
+     */
+    private function isNativeXlsxReport($laporan): bool
+    {
+        return $this->isOjkReport($laporan)
+            || in_array((string) $laporan, ['penduduk', 'kelompok'], true);
     }
 
     /**
@@ -7363,6 +7404,4 @@ class PelaporanController extends Controller
     {
         $data['_ptk_s274'] = true;
 
-        return $this->SEOJK_PTK41($data);
-    }
-}
+        return $this->SEOJK_PTK41($data

@@ -171,4 +171,45 @@ class NikIdentityTest extends TestCase
 
         $this->assertInstanceOf(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet::class, $sheet);
     }
+
+    public function test_nomor_kk_telpon_dan_kode_kelompok_are_text()
+    {
+        $sheet = $this->export($this->table(
+            ['No', 'Nomor KK', 'Telpon', 'Kode Kelompok'],
+            [['1', '3305052004110007', '083154663320', '33050520010001']]
+        ));
+
+        foreach ([2, 3, 4] as $col) {
+            $cell = $sheet->getCellByColumnAndRow($col, 2);
+            $this->assertSame(DataType::TYPE_STRING, $cell->getDataType());
+        }
+        $this->assertSame('083154663320', (string) $sheet->getCellByColumnAndRow(3, 2)->getValue());
+    }
+
+    public function test_large_main_document_is_extracted_without_regex_backtracking_failure()
+    {
+        $rows = [];
+        for ($i = 1; $i <= 100; $i++) {
+            $rows[] = [
+                (string) $i,
+                '3305050105740001',
+                str_repeat('Alamat panjang ', 700),
+            ];
+        }
+
+        $html = '<html><body><div>DI LUAR MAIN</div><main>'
+            . $this->table(['No', 'NIK', 'Alamat'], $rows)
+            . '</main></body></html>';
+
+        $this->assertGreaterThan(1000000, strlen($html));
+
+        $sheet = $this->export($html);
+
+        $this->assertSame('No', $sheet->getCell('A1')->getValue());
+        $this->assertSame(100, (int) $sheet->getCell('A101')->getValue());
+        $this->assertSame(
+            DataType::TYPE_STRING,
+            $sheet->getCell('B101')->getDataType()
+        );
+    }
 }

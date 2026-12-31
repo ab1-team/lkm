@@ -30,6 +30,7 @@ class ExcelExporter
         'loan id', 'loanid', 'public id', 'id pinjaman',
         'cif', 'no anggota', 'nomor anggota', 'nomor rekening', 'no rekening',
         'id debitur', 'kode anggota',
+        'nomor kk', 'no kk', 'telpon', 'telepon', 'no telp', 'kode kelompok',
     ];
 
     public function __construct()
@@ -43,9 +44,16 @@ class ExcelExporter
      */
     public function fromHtml(string $html): self
     {
-        // Ambil hanya konten dalam <main>...</main>
-        if (preg_match('/<main[^>]*>(.*?)<\/main>/is', $html, $matches)) {
-            $html = $matches[1];
+        // Ambil hanya konten dalam <main>...</main>.
+        // Jangan pakai regex lazy .*? karena HTML laporan besar (mis. daftar
+        // penduduk ribuan baris) melampaui pcre.backtrack_limit dan membuat
+        // ekstraksi gagal diam-diam.
+        if (preg_match('/<main\b[^>]*>/i', $html, $matches, PREG_OFFSET_CAPTURE)) {
+            $start = $matches[0][1] + strlen($matches[0][0]);
+            $end = strripos($html, '</main>');
+            if ($end !== false && $end > $start) {
+                $html = substr($html, $start, $end - $start);
+            }
         }
 
         // Parse HTML dengan DOMDocument

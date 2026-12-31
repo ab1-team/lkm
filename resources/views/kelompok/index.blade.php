@@ -163,9 +163,10 @@
     $(document).on('click', '#ExportExcel', function (e) {
         e.preventDefault()
 
-        $('input#laporan').val('kelompok')
-        $('input#type').val('excel')
-        $('#FormLaporanSisipan').submit()
+        var $form = $('#FormLaporanSisipan')
+        $form.find('input[name="laporan"]').val('kelompok')
+        $form.find('input[name="type"]').val('excel')
+        $form.submit()
     })
 
 </script>
