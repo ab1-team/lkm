@@ -7404,4 +7404,6 @@ class PelaporanController extends Controller
     {
         $data['_ptk_s274'] = true;
 
-        return $this->SEOJK_PTK41($data
+        return $this->SEOJK_PTK41($data);
+    }
+}
